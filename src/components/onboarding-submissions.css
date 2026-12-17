@@ -1,0 +1,306 @@
+.onboarding-tracker {
+  position: relative;
+  background: var(--card);
+  padding: 20px;
+  border-radius: 8px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+  color: var(--text);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  margin-top: -429px;
+}
+
+.onboarding-tracker h4 {
+  margin: 0 0 16px 0;
+  font-weight: 600;
+  font-size: 16px;
+  color: var(--text);
+}
+
+.submissions-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+  gap: 16px;
+  max-height: 500px;
+  overflow-y: auto;
+}
+
+.submissions-grid::-webkit-scrollbar {
+  width: 8px;
+}
+
+.submissions-grid::-webkit-scrollbar-track {
+  background: var(--bg-contrast);
+  border-radius: 3px;
+}
+
+.submissions-grid::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 3px;
+}
+
+.submissions-grid::-webkit-scrollbar-thumb:hover {
+  background: var(--muted);
+}
+
+.submission-card {
+  background: var(--bg-contrast);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: all 0.2s ease;
+}
+
+.submission-card:hover {
+  background: var(--card);
+  border-color: var(--accent-2);
+  transform: translateY(-2px);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+}
+
+.submission-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.client-name {
+  font-weight: 600;
+  font-size: 14px;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.step-title {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 4px;
+  font-weight: 500;
+}
+
+.project-name {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+  font-style: italic;
+}
+
+.status-badge {
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff;
+  white-space: nowrap;
+  text-transform: uppercase;
+  flex-shrink: 0;
+  letter-spacing: 0.5px;
+}
+
+.status-badge.approved {
+  background: #34a853;
+}
+
+.status-badge.rejected {
+  background: #dc3545;
+}
+
+.status-badge.pending {
+  background: #fbbc04;
+  color: #000;
+}
+
+.submission-details {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.detail-row {
+  display: flex;
+  justify-content: space-between;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.detail-row .label {
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.detail-row .value {
+  color: var(--text);
+  font-weight: 600;
+  text-align: right;
+}
+
+.detail-row.approved {
+  padding: 8px;
+  background: rgba(52, 168, 83, 0.08);
+  border-radius: 4px;
+  border-left: 3px solid #34a853;
+}
+
+.detail-row.approved .label {
+  color: #34a853;
+  font-weight: 600;
+}
+
+.detail-row.rejected {
+  padding: 8px;
+  background: rgba(220, 53, 69, 0.08);
+  border-radius: 4px;
+  border-left: 3px solid #dc3545;
+}
+
+.detail-row.rejected .label {
+  color: #dc3545;
+  font-weight: 600;
+}
+
+.detail-row.pending {
+  padding: 8px;
+  background: rgba(251, 188, 4, 0.08);
+  border-radius: 4px;
+  border-left: 3px solid #fbbc04;
+}
+
+.detail-row.pending .label {
+  color: #d19c00;
+  font-weight: 600;
+}
+
+.action-buttons {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.action-buttons button {
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.action-buttons button:hover {
+  background: var(--card);
+  border-color: var(--muted);
+  border-radius: 4px;
+  border-left: 2px solid #f59e0b;
+}
+
+.attachments-preview {
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 4px;
+  font-size: 11px;
+}
+
+.attachments-count {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.action-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.btn-approve,
+.btn-reject,
+.btn-cancel {
+  padding: 6px 10px;
+  border: none;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+  text-transform: uppercase;
+}
+
+.btn-approve {
+  background: #22c55e;
+  color: white;
+}
+
+.btn-approve:hover:not(:disabled) {
+  background: #16a34a;
+  box-shadow: 0 2px 8px rgba(34, 197, 94, 0.3);
+}
+
+.btn-reject {
+  background: #ef4444;
+  color: white;
+}
+
+.btn-reject:hover:not(:disabled) {
+  background: #dc2626;
+  box-shadow: 0 2px 8px rgba(239, 68, 68, 0.3);
+}
+
+.btn-cancel {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+.btn-cancel:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.btn-approve:disabled,
+.btn-reject:disabled,
+.btn-cancel:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.reject-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: rgba(239, 68, 68, 0.05);
+  border: 1px solid rgba(239, 68, 68, 0.2);
+  border-radius: 6px;
+}
+
+.reject-form textarea {
+  padding: 6px;
+  border: 1px solid rgba(239, 68, 68, 0.3);
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.2);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 11px;
+  resize: none;
+}
+
+.reject-form textarea::placeholder {
+  color: var(--muted);
+}
+
+.reject-form textarea:focus {
+  outline: none;
+  border-color: rgba(239, 68, 68, 0.6);
+}
+
+@media (max-width: 768px) {
+  .submissions-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -1,0 +1,96 @@
+import React, { useState } from 'react'
+import { Routes, Route, Outlet } from 'react-router-dom'
+import Dashboard from './pages/Dashboard'
+import Clients from './pages/Clients'
+import Approvals from './pages/Approvals'
+import Users from './pages/Users'
+import Messages from './pages/Messages'
+import Onboarding from './pages/Onboarding'
+import SecurityLogs from './pages/SecurityLogs'
+import Login from './pages/Login'
+import Register from './pages/Register'
+import SSOCallback from './pages/SSOCallback'
+import RequireAuth from './components/RequireAuth'
+import { AuthProvider } from './context/AuthProvider'
+import Sidebar from './components/Sidebar'
+import ClientDashboard from './pages/ClientDashboard'
+import ClaudeAIAgent from './pages/ClaudeAIAgent'
+import MyWork from './pages/MyWork'
+import BuildApprovalTeamPage from './pages/BuildApprovalTeamPage'
+import DepartmentBoards from './pages/DepartmentBoards'
+import ClaudeCopilotDrawer from './components/ClaudeCopilotDrawer'
+import NotificationPoller from './components/NotificationPoller'
+import Campaigns from './pages/Campaigns'
+import WorkLogs from './pages/WorkLogs'
+import Analytics from './pages/Analytics'
+import Meetings from './pages/Meetings'
+import AceOsSamplePage from './pages/AceOsSamplePage'
+import SettingsIntegrationsPage from './pages/SettingsIntegrationsPage'
+import { ACE_OS_SECTIONS } from './config/aceOsMenu'
+
+export default function App(){
+  const [collapsed, setCollapsed] = useState(false)
+  return (
+    <div className="app-container">
+      <Routes>
+        {/* Public Routes (No Sidebar) */}
+        <Route path="/login" element={<Login/>} />
+        <Route path="/register" element={<Register/>} />
+        <Route path="/sso-callback" element={<SSOCallback/>} />
+
+        {/* Protected Routes (With Sidebar) */}
+        <Route element={
+          <div className="app-shell">
+            <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(s => !s)} />
+            <main className={`main-viewport ${collapsed ? 'collapsed' : ''}`}>
+              <Outlet/>
+            </main>
+            {/* ✦ Omnipresent Claude AI CRM Copilot */}
+            <ClaudeCopilotDrawer />
+            <NotificationPoller />
+          </div>
+        }>
+          <Route path="/" element={<RequireAuth><Dashboard collapsed={collapsed} onToggle={() => setCollapsed(s => !s)} /></RequireAuth>} />
+          <Route path="/claude" element={<RequireAuth><ClaudeAIAgent collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/my-work" element={<RequireAuth><MyWork collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/department-boards" element={<RequireAuth><DepartmentBoards collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/clients" element={<RequireAuth><Clients collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/clients/:id" element={<RequireAuth><ClientDashboard collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/campaigns" element={<RequireAuth><Campaigns collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/approvals" element={<RequireAuth><Approvals collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/worklogs" element={<RequireAuth><WorkLogs collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/analytics" element={<RequireAuth><Analytics collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/meetings" element={<RequireAuth><Meetings collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/messages" element={<RequireAuth><Messages collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/onboarding" element={<RequireAuth><Onboarding collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/users" element={<RequireAuth roles={["superadmin","admin"]}><Users collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/security" element={<RequireAuth roles={["superadmin"]}><SecurityLogs collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/approval-team" element={<RequireAuth roles={["superadmin","founder"]}><BuildApprovalTeamPage collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/settings-integrations" element={<RequireAuth roles={["superadmin","founder"]}><SettingsIntegrationsPage collapsed={collapsed} /></RequireAuth>} />
+
+          {ACE_OS_SECTIONS.flatMap((group) =>
+            group.items
+              .filter((item) => !item.implemented)
+              .map((item) => (
+                <Route
+                  key={item.path}
+                  path={item.path}
+                  element={
+                    <RequireAuth roles={item.roles}>
+                      <AceOsSamplePage
+                        title={item.label}
+                        section={group.section}
+                        description={item.description}
+                        routePath={item.path}
+                        highlights={item.highlights}
+                      />
+                    </RequireAuth>
+                  }
+                />
+              ))
+          )}
+        </Route>
+      </Routes>
+    </div>
+  )
+}

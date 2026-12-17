@@ -1,0 +1,374 @@
+/* 🟣 Microsoft Teams Integration - Executive CRM Styling */
+
+:root {
+  --teams-purple: #505AC9;
+  --teams-purple-dark: #464EB8;
+  --teams-purple-light: rgba(80, 90, 201, 0.12);
+  --teams-purple-border: rgba(80, 90, 201, 0.25);
+  --teams-purple-glow: rgba(80, 90, 201, 0.2);
+  
+  --teams-presence-available: #107C41;
+  --teams-presence-busy: #C4314B;
+  --teams-presence-incall: #D83B01;
+  --teams-presence-away: #F7630C;
+}
+
+/* Category Tab - Teams Active */
+.category-tab-btn.tab-teams.active {
+  background: var(--teams-purple) !important;
+  color: #ffffff !important;
+  box-shadow: 0 2px 8px var(--teams-purple-glow);
+}
+
+.category-tab-btn.tab-teams:not(.active):hover {
+  color: var(--teams-purple);
+  background: var(--teams-purple-light);
+}
+
+/* Teams Brand Status Banner */
+.teams-status-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 12px;
+  background: var(--teams-purple-light);
+  border: 1px solid var(--teams-purple-border);
+  border-radius: var(--radius-sm);
+  margin-bottom: 12px;
+  font-size: 11.5px;
+}
+
+.teams-status-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.teams-status-pulse {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #10B981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.25);
+  animation: pulse-teams-live 2s infinite ease-in-out;
+}
+
+@keyframes pulse-teams-live {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(1.2); opacity: 0.7; }
+}
+
+.btn-teams-settings-tiny {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  background: var(--panel);
+  border: 1px solid var(--teams-purple-border);
+  border-radius: var(--radius-xs);
+  color: var(--teams-purple);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.btn-teams-settings-tiny:hover {
+  background: var(--teams-purple);
+  color: #ffffff;
+}
+
+/* Submode Selector (Channels vs Colleagues) */
+.teams-submode-nav {
+  display: flex;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 2px;
+  gap: 2px;
+  margin-bottom: 10px;
+}
+
+.teams-submode-btn {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--radius-xs);
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.teams-submode-btn.active {
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: var(--shadow-sm);
+}
+
+/* Employee Presence Dot & Badges */
+.presence-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--panel);
+  position: absolute;
+  bottom: -2px;
+  right: -2px;
+  box-sizing: content-box;
+}
+
+.presence-dot.available {
+  background: var(--teams-presence-available);
+}
+
+.presence-dot.busy {
+  background: var(--teams-presence-busy);
+}
+
+.presence-dot.incall {
+  background: var(--teams-presence-incall);
+}
+
+.presence-dot.away {
+  background: var(--teams-presence-away);
+}
+
+/* Teams Avatar */
+.conv-item-avatar.avatar-teams {
+  background: var(--teams-purple-light);
+  color: var(--teams-purple);
+  border: 1px solid var(--teams-purple-border);
+  position: relative;
+}
+
+.conv-item.active .conv-item-avatar.avatar-teams {
+  background: var(--teams-purple);
+  color: #ffffff;
+}
+
+/* Teams Header Meta */
+.conv-header-avatar.avatar-teams {
+  background: var(--teams-purple-light);
+  color: var(--teams-purple);
+  border: 1px solid var(--teams-purple-border);
+}
+
+.conv-type-badge.badge-teams {
+  background: var(--teams-purple-light);
+  color: var(--teams-purple);
+  border: 1px solid var(--teams-purple-border);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+/* Teams Meeting Call Button */
+.btn-teams-call-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 14px;
+  background: linear-gradient(135deg, #505AC9 0%, #464EB8 100%);
+  color: #ffffff !important;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(80, 90, 201, 0.35);
+  transition: all 0.15s ease-in-out;
+}
+
+.btn-teams-call-action:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(80, 90, 201, 0.5);
+  background: linear-gradient(135deg, #5c67dc 0%, #3f47aa 100%);
+}
+
+.btn-teams-call-action:active {
+  transform: translateY(0);
+}
+
+/* Teams App Deep Link Button */
+.btn-teams-deeplink {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  background: var(--panel);
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: var(--transition);
+}
+
+.btn-teams-deeplink:hover {
+  background: var(--card-hover);
+  color: var(--teams-purple);
+  border-color: var(--teams-purple-border);
+}
+
+/* Teams Source Badge on Messages */
+.msg-teams-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--teams-purple);
+  background: var(--teams-purple-light);
+  border: 1px solid var(--teams-purple-border);
+  padding: 1px 6px;
+  border-radius: 4px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+
+/* Rich Teams Meeting Card inside Message stream */
+.teams-meeting-card {
+  margin-top: 8px;
+  padding: 14px 16px;
+  background: linear-gradient(135deg, rgba(80, 90, 201, 0.08) 0%, rgba(80, 90, 201, 0.02) 100%);
+  border: 1px solid var(--teams-purple-border);
+  border-radius: var(--radius-md);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.teams-meeting-card-info {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.teams-meeting-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--radius-sm);
+  background: var(--teams-purple);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(80, 90, 201, 0.4);
+}
+
+.teams-meeting-card-text h5 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.teams-meeting-card-text p {
+  margin: 3px 0 0;
+  font-size: 11.5px;
+  color: var(--muted);
+}
+
+.btn-join-teams-meet {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  background: var(--teams-purple);
+  color: #ffffff !important;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  transition: all 0.15s ease-in-out;
+  box-shadow: 0 2px 6px rgba(80, 90, 201, 0.35);
+  white-space: nowrap;
+}
+
+.btn-join-teams-meet:hover {
+  background: var(--teams-purple-dark);
+  transform: translateY(-1px);
+}
+
+/* Modal Form Styles for Teams */
+.teams-form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.teams-form-group label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-dim);
+}
+
+.teams-form-group input,
+.teams-form-group select {
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: var(--transition);
+}
+
+.teams-form-group input:focus,
+.teams-form-group select:focus {
+  border-color: var(--teams-purple);
+  box-shadow: 0 0 0 3px var(--teams-purple-light);
+}
+
+.teams-mode-selector {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.teams-mode-card {
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--card-2);
+  cursor: pointer;
+  transition: var(--transition);
+  text-align: left;
+}
+
+.teams-mode-card:hover {
+  border-color: var(--teams-purple-border);
+}
+
+.teams-mode-card.selected {
+  border-color: var(--teams-purple);
+  background: var(--teams-purple-light);
+}
+
+.teams-mode-card h6 {
+  margin: 0 0 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+.teams-mode-card p {
+  margin: 0;
+  font-size: 10.5px;
+  color: var(--muted);
+  line-height: 1.35;
+}

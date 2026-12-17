@@ -1,0 +1,295 @@
+/* Client Work Showcase CSS */
+.client-work-container {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 20px;
+  box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+}
+
+.work-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.work-header h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.work-count {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 500;
+  background: var(--bg-contrast);
+  padding: 4px 10px;
+  border-radius: 12px;
+}
+
+.work-projects-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.work-project-item {
+  background: var(--bg-contrast);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 16px;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.work-project-item:hover {
+  background: var(--card);
+  border-color: var(--accent-2);
+  box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+}
+
+.work-project-item.active {
+  background: var(--card);
+  border-color: var(--accent-2);
+  box-shadow: 0 2px 8px rgba(66, 133, 244, 0.15);
+}
+
+.project-header-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.project-info {
+  flex: 1;
+}
+
+.project-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.project-type {
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 500;
+}
+
+.project-status {
+  padding: 4px 12px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  background: var(--accent-2);
+  color: #fff;
+}
+
+.project-status {
+  background: var(--accent-2);
+  color: #fff;
+}
+
+/* Assignees Section */
+.assignees-section {
+  margin-bottom: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.assignees-label {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 8px;
+}
+
+.assignees-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.assignee-badge {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  font-size: 12px;
+  color: var(--text);
+  font-weight: 500;
+}
+
+.assignee-avatar {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, var(--accent-2), #34a853);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.assignee-name {
+  white-space: nowrap;
+}
+
+/* Artifacts Section */
+.project-artifacts {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+
+.artifacts-label {
+  font-size: 12px;
+  color: var(--muted);
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: 12px;
+  display: block;
+}
+
+.artifacts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 12px;
+}
+
+.artifact-card {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--bg-contrast);
+  transition: all 0.2s ease;
+  cursor: pointer;
+}
+
+.artifact-card:hover {
+  border-color: var(--accent-2);
+  box-shadow: 0 4px 12px rgba(0,0,0,0.08);
+  transform: translateY(-2px);
+}
+
+.artifact-preview {
+  width: 100%;
+  height: 120px;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  position: relative;
+}
+
+.artifact-media {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.artifact-media::-webkit-media-controls {
+  display: none;
+}
+
+.artifact-placeholder {
+  width: 100%;
+  height: 100%;
+  background: linear-gradient(135deg, rgba(66, 133, 244, 0.1), rgba(52, 168, 83, 0.1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.artifact-icon {
+  font-size: 32px;
+  opacity: 0.6;
+}
+
+.artifact-info {
+  padding: 10px;
+}
+
+.artifact-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.artifact-type {
+  font-size: 11px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+  font-weight: 500;
+}
+
+.no-artifacts {
+  margin-top: 12px;
+  padding: 12px;
+  background: var(--card);
+  border-radius: 6px;
+  text-align: center;
+  font-size: 13px;
+}
+
+.empty-work {
+  text-align: center;
+  padding: 40px 20px;
+}
+
+.empty-icon {
+  font-size: 48px;
+  margin-bottom: 12px;
+  opacity: 0.5;
+}
+
+.empty-text {
+  font-size: 14px;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+@media (max-width: 768px) {
+  .artifacts-grid {
+    grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+  }
+
+  .artifact-preview {
+    height: 100px;
+  }
+
+  .assignees-list {
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .assignee-badge {
+    width: 100%;
+  }
+}
