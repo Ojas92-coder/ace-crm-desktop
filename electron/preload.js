@@ -7,5 +7,10 @@ contextBridge.exposeInMainWorld('aceDesktop', {
   platform: process.platform,
   deviceFingerprint,
   deviceLabel: `${os.hostname()} (${os.platform()})`,
-  notify: (title, body) => ipcRenderer.send('ace:notify', { title, body }),
+  notify: (title, body, route = '', id = null) => ipcRenderer.send('ace:notify', { title, body, route, id }),
+  onNotificationClick: (callback) => {
+    const listener = (_event, data) => callback && callback(data);
+    ipcRenderer.on('ace:notification-click', listener);
+    return () => ipcRenderer.removeListener('ace:notification-click', listener);
+  },
 });

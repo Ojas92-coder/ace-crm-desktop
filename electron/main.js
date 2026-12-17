@@ -42,6 +42,12 @@ ipcMain.on('ace:notify', (_event, payload = {}) => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
       mainWindow.focus();
+      if (payload.route) {
+        mainWindow.webContents.send('ace:notification-click', {
+          id: payload.id || null,
+          route: payload.route,
+        });
+      }
     }
   });
   notif.show();
