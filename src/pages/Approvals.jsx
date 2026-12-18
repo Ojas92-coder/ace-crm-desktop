@@ -228,7 +228,7 @@ export default function Approvals({ collapsed }) {
             type="button"
             className="btn-dash-action"
             onClick={() => navigate('/claude')}
-            title="Ask Claude to audit approvals"
+            title="Ask Ace AI to audit approvals"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
             <span>✦ Ask Ace AI</span>

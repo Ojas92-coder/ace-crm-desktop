@@ -117,10 +117,10 @@ export default function Analytics({ collapsed }) {
             type="button"
             className="btn-dash-action"
             onClick={() => navigate('/claude')}
-            title="Ask Claude to audit ad spend & ROAS"
+            title="Ask Ace AI to audit ad spend & ROAS"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Claude Ad Audit</span>
+            <span>✦ Ace AI Ad Audit</span>
           </button>
 
           <button

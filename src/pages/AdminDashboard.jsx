@@ -266,10 +266,10 @@ export default function AdminDashboard({ collapsed, onToggle }) {
             type="button"
             className="btn-dash-action"
             onClick={() => navigate('/claude')}
-            title="Open Claude AI Agent"
+            title="Open Ask Ace AI"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Claude AI</span>
+            <span>✦ Ask Ace AI</span>
           </button>
 
           <button
@@ -536,17 +536,17 @@ export default function AdminDashboard({ collapsed, onToggle }) {
 
             {/* Right Column (AI Copilot, Workforce & Real-time Stream) */}
             <div className="overview-col-sidebar">
-              {/* Claude AI Quick Launchpad */}
+              {/* Ace AI Quick Launchpad */}
               <div className="dash-card copilot-quick-card">
                 <div className="dash-card-header">
                   <div className="header-title-group">
                     <Sparkles size={18} color="#f59e0b" />
-                    <h3>✦ Claude AI Copilot</h3>
+                    <h3>✦ Ask Ace AI Copilot</h3>
                   </div>
                   <span className="badge-ai-pill">READY</span>
                 </div>
                 <p className="card-sub-copy">
-                  Ask Claude to run audits, reassign tasks, or generate briefings across your database.
+                  Ask Ace AI to run audits, reassign tasks, or generate briefings across your database.
                 </p>
                 <div className="copilot-action-buttons">
                   <button

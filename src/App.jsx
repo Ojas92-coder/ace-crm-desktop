@@ -92,7 +92,9 @@ export default function App(){
           <Route path="/users" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><Users collapsed={collapsed} /></RequireAuth>} />
           <Route path="/security" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><SecurityLogs collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/approval-team" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><BuildApprovalTeamPage collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/ace/settings-integrations" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><SettingsIntegrationsPage collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/settings" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><SettingsIntegrationsPage collapsed={collapsed} pageMode="settings" /></RequireAuth>} />
+          <Route path="/ace/integrations" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><SettingsIntegrationsPage collapsed={collapsed} pageMode="integrations" /></RequireAuth>} />
+          <Route path="/ace/settings-integrations" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><SettingsIntegrationsPage collapsed={collapsed} pageMode="integrations" /></RequireAuth>} />
 
           {ACE_OS_SECTIONS.flatMap((group) =>
             group.items

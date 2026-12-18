@@ -243,10 +243,10 @@ export default function SecurityLogs({ collapsed }) {
             type="button"
             className="btn-dash-action"
             onClick={() => navigate('/claude')}
-            title="Ask Claude to analyze security telemetry"
+            title="Ask Ace AI to analyze security telemetry"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Claude AI</span>
+            <span>✦ Ask Ace AI</span>
           </button>
 
           <button

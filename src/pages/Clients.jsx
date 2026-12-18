@@ -116,10 +116,10 @@ export default function Clients({ collapsed }) {
             type="button"
             className="btn-dash-action"
             onClick={() => navigate('/claude')}
-            title="Ask Claude about clients"
+            title="Ask Ace AI about clients"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Claude AI</span>
+            <span>✦ Ask Ace AI</span>
           </button>
 
           <button

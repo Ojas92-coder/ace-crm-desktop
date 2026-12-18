@@ -155,7 +155,7 @@ export default function ClaudeCopilotDrawer() {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: `### ✦ Hello! I'm Claude, your Executive CRM Agent.
+      content: `### ✦ Hello! I'm Ask Ace AI, your Executive CRM Copilot.
 I can manage your entire AgencyFlow operations end-to-end:
 - **Tasks:** Create, reassign, update deadlines, and prioritize.
 - **Approvals:** Review client deliverables and make decision sign-offs.
@@ -347,14 +347,14 @@ What would you like me to accomplish for you today?`,
               </div>
               <div className="claude-header-copy">
                 <div className="claude-title-row">
-                  <h3>Ace AI</h3>
+                  <h3>Ask Ace AI</h3>
                   <span className="claude-model-badge">
-                    {agentStatus?.configured ? 'Claude 3.5 Sonnet' : 'CRM Dispatcher'}
+                    {agentStatus?.configured ? 'Gemini AI' : 'CRM Dispatcher'}
                   </span>
                 </div>
                 <div className="claude-status-line">
                   <span className={`status-indicator ${agentStatus?.configured ? 'online' : 'ready'}`}></span>
-                  <span>{agentStatus?.configured ? 'Anthropic API Connected' : 'End-to-End Ready (Local)'}</span>
+                  <span>{agentStatus?.configured ? 'Gemini API Connected' : 'End-to-End Ready (Local)'}</span>
                 </div>
               </div>
             </div>
@@ -375,7 +375,7 @@ What would you like me to accomplish for you today?`,
                 type="button"
                 className={`drawer-icon-btn ${showSettings ? 'active' : ''}`}
                 onClick={() => setShowSettings(!showSettings)}
-                title="Configure Anthropic API Key"
+                title="Configure Gemini API Key"
               >
                 <Settings size={15} strokeWidth={2.2} />
               </button>
@@ -412,29 +412,29 @@ What would you like me to accomplish for you today?`,
           {showSettings && (
             <div className="claude-settings-panel">
               <div className="settings-panel-head">
-                <h4>Anthropic Claude API Configuration</h4>
+                <h4>Ask Ace AI · Gemini Configuration</h4>
                 <button type="button" onClick={() => setShowSettings(false)}>✕</button>
               </div>
               <p className="settings-desc">
-                Connect your Anthropic API Key to activate Claude 3.5 Sonnet's full multi-turn autonomous tool execution.
+                Connect your Google Gemini API Key to power Ask Ace AI with Gemini Flash.
               </p>
 
               <form onSubmit={saveApiKey} className="settings-form">
-                <label className="settings-input-label">Anthropic API Key</label>
+                <label className="settings-input-label">Google Gemini API Key</label>
                 <input
                   type="password"
                   className="settings-key-input"
-                  placeholder="sk-ant-api03-..."
+                  placeholder="AIza..."
                   value={apiKeyInput}
                   onChange={e => setApiKeyInput(e.target.value)}
                 />
                 <label className="settings-input-label" style={{ marginTop: 6 }}>
-                  Workspace ID <span style={{ opacity: 0.6, textTransform: 'none', fontWeight: 400 }}>(Optional - only if unscoped)</span>
+                  Project / Label <span style={{ opacity: 0.6, textTransform: 'none', fontWeight: 400 }}>(Optional)</span>
                 </label>
                 <input
                   type="text"
                   className="settings-key-input"
-                  placeholder="wrkspc_..."
+                  placeholder="e.g. Ace OS Production"
                   value={workspaceIdInput}
                   onChange={e => setWorkspaceIdInput(e.target.value)}
                 />
@@ -533,7 +533,7 @@ What would you like me to accomplish for you today?`,
               <textarea
                 ref={inputRef}
                 className="claude-input-textarea"
-                placeholder="Ask Claude to create tasks, approve items, query clients..."
+                placeholder="Ask Ace AI to create tasks, approve items, query clients..."
                 value={prompt}
                 onChange={e => setPrompt(e.target.value)}
                 onKeyDown={e => {
@@ -549,14 +549,14 @@ What would you like me to accomplish for you today?`,
                 type="submit"
                 className="claude-send-btn"
                 disabled={loading || !prompt.trim()}
-                title="Send instruction to Claude (Enter)"
+                title="Send instruction to Ask Ace AI (Enter)"
               >
                 {loading ? <span className="send-spinner"></span> : <Send size={14} strokeWidth={2.4} />}
               </button>
             </form>
             <div className="claude-footer-hints">
               <span>Press <kbd>Enter</kbd> to send, <kbd>Shift + Enter</kbd> for new line</span>
-              <span className="mode-tag">{agentStatus?.configured ? '✦ 3.5 Sonnet' : '✦ CRM Agent'}</span>
+              <span className="mode-tag">{agentStatus?.configured ? '✦ Gemini AI' : '✦ Ask Ace AI'}</span>
             </div>
           </div>
         </aside>

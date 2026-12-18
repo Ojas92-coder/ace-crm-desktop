@@ -302,10 +302,10 @@ export default function UserDashboard({ collapsed, onToggle }) {
             type="button"
             className="btn-dash-action"
             onClick={() => navigate('/claude')}
-            title="Open Claude AI Agent"
+            title="Open Ask Ace AI"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Claude AI</span>
+            <span>✦ Ask Ace AI</span>
           </button>
 
           <button
@@ -542,16 +542,16 @@ export default function UserDashboard({ collapsed, onToggle }) {
                 </div>
               </div>
 
-              {/* Right Column: Claude AI, Approvals Preview, Recent Activity */}
+              {/* Right Column: Ask Ace AI, Approvals Preview, Recent Activity */}
               <div className="overview-col-sidebar">
-                {/* 1. Claude Copilot AI Assistant */}
+                {/* 1. Ask Ace AI Assistant */}
                 <div className="dash-card card-ai-copilot">
                   <div className="ai-copilot-header">
                     <div className="ai-icon-badge">
                       <Sparkles size={18} strokeWidth={2.4} color="#f59e0b" />
                     </div>
                     <div>
-                      <h4>Claude AI Assistant</h4>
+                      <h4>Ask Ace AI Assistant</h4>
                       <p>Intelligent agent for tasks, briefings & insights</p>
                     </div>
                   </div>
@@ -573,7 +573,7 @@ export default function UserDashboard({ collapsed, onToggle }) {
                       className="btn-open-claude"
                     >
                       <Sparkles size={15} strokeWidth={2.4} />
-                      <span>Launch Claude AI Agent</span>
+                      <span>Launch Ask Ace AI</span>
                     </button>
                   </div>
                 </div>

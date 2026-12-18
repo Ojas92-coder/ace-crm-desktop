@@ -803,10 +803,10 @@ export default function WorkLogs({ collapsed }) {
             type="button"
             className="btn-dash-action"
             onClick={() => setActiveTab('standup')}
-            title="Generate Claude AI standup briefing"
+            title="Generate Ace AI standup briefing"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Claude Standup</span>
+            <span>✦ Ace AI Standup</span>
           </button>
 
           <button
@@ -894,7 +894,7 @@ export default function WorkLogs({ collapsed }) {
 
           <button type="button" onClick={() => navigate('/claude')} className="ops-nav-pill claude-pill">
             <Sparkles size={14} color="#f59e0b" />
-            <span>Claude AI Copilot</span>
+            <span>Ask Ace AI Copilot</span>
           </button>
         </div>
       </nav>
@@ -1027,7 +1027,7 @@ export default function WorkLogs({ collapsed }) {
             onClick={() => setActiveTab('standup')}
           >
             <Sparkles size={16} color="#f59e0b" />
-            <span>Claude AI Operational Standup</span>
+            <span>Ace AI Operational Standup</span>
           </button>
         </div>
 
@@ -2081,14 +2081,14 @@ export default function WorkLogs({ collapsed }) {
           </div>
         )}
 
-        {/* TAB 5: Claude AI Operational Standup Audit */}
+        {/* TAB 5: Ace AI Operational Standup Audit */}
         {activeTab === 'standup' && (
           <div className="ops-standup-card">
             <div className="ops-standup-header">
               <div className="ops-standup-title-block">
                 <div className="ops-claude-badge-big">
                   <Sparkles size={16} strokeWidth={2.6} />
-                  <span>Claude AI Standup Auditor</span>
+                  <span>Ace AI Standup Auditor</span>
                 </div>
                 <div>
                   <h3 style={{ margin: 0, fontSize: 18, fontWeight: 750 }}>Morning Agency Operations Briefing</h3>
@@ -2101,7 +2101,7 @@ export default function WorkLogs({ collapsed }) {
                 className="btn-dash-primary"
                 onClick={() => navigate('/claude')}
               >
-                <span>Open Claude Interactive Agent →</span>
+                <span>Open Ask Ace AI →</span>
               </button>
             </div>
 

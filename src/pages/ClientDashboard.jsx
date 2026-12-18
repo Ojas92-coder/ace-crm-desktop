@@ -374,10 +374,10 @@ export default function ClientDashboard({ collapsed }) {
             type="button"
             className="btn-dash-action"
             onClick={() => navigate('/claude')}
-            title="Ask Claude to audit this client"
+            title="Ask Ace AI to audit this client"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Claude 360</span>
+            <span>✦ Ace AI 360</span>
           </button>
 
           <button
@@ -683,10 +683,10 @@ export default function ClientDashboard({ collapsed }) {
                     type="button"
                     className="btn-dash-action"
                     onClick={() => navigate('/claude')}
-                    title="Audit Google Ads with Claude"
+                    title="Audit Google Ads with Ace AI"
                   >
                     <Sparkles size={12} color="#f59e0b" />
-                    <span>Audit with Claude</span>
+                    <span>Audit with Ace AI</span>
                   </button>
                   <a
                     href="https://ads.google.com"
@@ -788,10 +788,10 @@ export default function ClientDashboard({ collapsed }) {
                     type="button"
                     className="btn-dash-action"
                     onClick={() => navigate('/claude')}
-                    title="Audit Meta Ads with Claude"
+                    title="Audit Meta Ads with Ace AI"
                   >
                     <Sparkles size={12} color="#f59e0b" />
-                    <span>Audit with Claude</span>
+                    <span>Audit with Ace AI</span>
                   </button>
                   <a
                     href="https://adsmanager.facebook.com"

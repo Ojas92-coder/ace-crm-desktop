@@ -15,8 +15,12 @@ import {
   FolderOpen,
   ArrowLeft,
   ChevronRight,
+  MessageCircle,
+  KeyRound,
+  Clock,
 } from 'lucide-react';
 import api from '../utils/api';
+import BuildApprovalTeamPage from './BuildApprovalTeamPage';
 import '../components/dashboard.css';
 
 const PLATFORM_TABS = [
@@ -45,7 +49,7 @@ const inputStyle = {
   fontSize: 13,
 };
 
-export default function SettingsIntegrationsPage({ collapsed }) {
+export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }) {
   const [fcmStatus, setFcmStatus] = useState(null);
   const [dbStatus, setDbStatus] = useState(null);
   const [platforms, setPlatforms] = useState(null);
@@ -60,8 +64,11 @@ export default function SettingsIntegrationsPage({ collapsed }) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savingPlatform, setSavingPlatform] = useState(false);
-  const [activeSection, setActiveSection] = useState('home'); // 'home' | 'notifications' | 'drive'
+  const [activeSection, setActiveSection] = useState('home'); // 'home' | 'db-sync' | 'notifications' | 'drive' | 'gemini' | 'whatsapp'
   const [testing, setTesting] = useState(false);
+  const [syncingDb, setSyncingDb] = useState(false);
+  const [showSyncConfirmModal, setShowSyncConfirmModal] = useState(false);
+  const [syncConfirmChecked, setSyncConfirmChecked] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
@@ -75,16 +82,44 @@ export default function SettingsIntegrationsPage({ collapsed }) {
   const [savingDrive, setSavingDrive] = useState(false);
   const [testingDrive, setTestingDrive] = useState(false);
 
+  // Gemini AI (Ask Ace AI), WhatsApp Business, and Teams Bridge states
+  const [geminiStatus, setGeminiStatus] = useState(null);
+  const [geminiKey, setGeminiKey] = useState('');
+  const [savingGemini, setSavingGemini] = useState(false);
+
+  const [waConfig, setWaConfig] = useState({ configured: false, webhookUrl: '', verifyToken: '', phoneNumberId: '', hasAccessToken: false });
+  const [waVerifyToken, setWaVerifyToken] = useState('');
+  const [waPhoneId, setWaPhoneId] = useState('');
+  const [waAccessToken, setWaAccessToken] = useState('');
+  const [savingWa, setSavingWa] = useState(false);
+
+  useEffect(() => {
+    setActiveSection('home');
+  }, [pageMode]);
+
+  if (pageMode === 'settings') {
+    return <BuildApprovalTeamPage collapsed={collapsed} />;
+  }
+
   async function loadAll() {
     setLoading(true);
     setError('');
     try {
-      const [fcmRes, dbRes, platRes, driveRes] = await Promise.all([
+      const [fcmRes, dbRes, platRes, driveRes, gemRes, waRes] = await Promise.all([
         api.authFetch('/api/integrations/fcm'),
         api.authFetch('/api/security/db-status'),
         api.authFetch('/api/integrations/platforms'),
         api.authFetch('/api/integrations/google-drive'),
+        api.authFetch('/api/claude/status'),
+        api.authFetch('/api/integrations/whatsapp-config'),
       ]);
+      if (gemRes.ok) setGeminiStatus(await gemRes.json());
+      if (waRes.ok) {
+        const w = await waRes.json();
+        setWaConfig(w);
+        setWaVerifyToken(w.verifyToken || '');
+        setWaPhoneId(w.phoneNumberId || '');
+      }
       if (fcmRes.ok) {
         const f = await fcmRes.json();
         setFcmStatus(f);
@@ -228,18 +263,34 @@ export default function SettingsIntegrationsPage({ collapsed }) {
     }
   }
 
-  async function handleSyncDb() {
+  function handleSyncDb() {
+    setSyncConfirmChecked(false);
+    setShowSyncConfirmModal(true);
+  }
+
+  async function executeManualDbSync() {
+    setShowSyncConfirmModal(false);
+    setSyncingDb(true);
     setError('');
     setMessage('');
     try {
       const res = await api.authFetch('/api/security/db-sync', { method: 'POST' });
-      const data = await res.json();
-      if (res.ok) {
-        setDbStatus(data.status);
-        setMessage('Database health check & sync completed.');
+      const data = await res.json().catch(() => ({}));
+      if (data.status) setDbStatus(data.status);
+      if (!res.ok) {
+        throw new Error(data.error || data.message || 'Database sync failed');
       }
+      const syncedBatches = data.syncResult?.syncedBatches ?? 0;
+      const syncedStatements = data.syncResult?.syncedStatements ?? 0;
+      setMessage(
+        syncedBatches > 0
+          ? `Synced ${syncedBatches} batches (${syncedStatements} queries) from Primary to Backup DB.`
+          : 'Database health check passed. Primary & Backup are already up to date.'
+      );
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Database sync failed');
+    } finally {
+      setSyncingDb(false);
     }
   }
 
@@ -333,11 +384,17 @@ export default function SettingsIntegrationsPage({ collapsed }) {
               </button>
             )}
             <h1>
-              {activeSection === 'notifications'
+              {activeSection === 'db-sync'
+                ? 'Database Sync & Failover'
+                : activeSection === 'notifications'
                 ? 'Notification Integration'
                 : activeSection === 'drive'
                 ? 'Google Drive Integration'
-                : 'Settings & Integrations'}
+                : activeSection === 'gemini'
+                ? 'Google Gemini AI (Ask Ace AI)'
+                : activeSection === 'whatsapp'
+                ? 'WhatsApp Business Integration'
+                : 'Integrations Hub'}
             </h1>
             <span
               className="page-count-badge"
@@ -347,11 +404,17 @@ export default function SettingsIntegrationsPage({ collapsed }) {
             </span>
           </div>
           <p className="page-subtitle">
-            {activeSection === 'notifications'
+            {activeSection === 'db-sync'
+              ? 'Daytime Primary writes, 12:00 AM – 03:00 AM nightly Backup sync tracking & automatic failover'
+              : activeSection === 'notifications'
               ? 'Configure Firebase Cloud Messaging (FCM) and Web, Desktop, Android & iOS push settings'
               : activeSection === 'drive'
               ? 'Configure Google Drive Service Account for fast video/audio streaming links and client folders'
-              : 'Monitor MySQL Primary/Backup database status and open Notification or Google Drive integrations'}
+              : activeSection === 'gemini'
+              ? 'Connect your Google Gemini API key to power Ask Ace AI across the CRM'
+              : activeSection === 'whatsapp'
+              ? 'Configure Meta WhatsApp Business Cloud API webhook & credentials for WhatsApp Inbox'
+              : 'Connect & manage Gemini AI, Push Notifications, Google Drive, WhatsApp Business & Database Sync'}
           </p>
         </div>
 
@@ -419,51 +482,112 @@ export default function SettingsIntegrationsPage({ collapsed }) {
         </div>
       )}
 
-      {/* HOME OVERVIEW: Database Status + 2 Separate Integration Cards */}
+      {/* HOME OVERVIEW: Top Live DB Status & Sync + Integration Cards Below */}
       {activeSection === 'home' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* 1. Database Status Card */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          {/* 1. Database Status & Sync Card (Always visible at top without clicking) */}
           <div
             style={{
               background: 'var(--card, #fff)',
               border: '1px solid var(--border, #e5e7eb)',
-              borderRadius: 14,
-              padding: '18px 20px',
+              borderRadius: 16,
+              padding: '24px 26px',
+              boxShadow: 'var(--shadow-sm)',
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <Database size={18} color="#10b981" />
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 18, flexWrap: 'wrap', gap: 14 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                <div
+                  style={{
+                    width: 48,
+                    height: 48,
+                    borderRadius: 14,
+                    background: 'rgba(16, 185, 129, 0.14)',
+                    color: '#10b981',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <Database size={22} />
+                </div>
                 <div>
-                  <h2 style={{ fontSize: 16, fontWeight: 600, margin: 0 }}>Database Status (MySQL Primary & Backup)</h2>
-                  <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0 }}>
-                    Automatic dual-write replication & failover health monitor
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <h2 style={{ fontSize: 17, fontWeight: 700, margin: 0 }}>Database Sync (MySQL Primary &amp; Backup)</h2>
+                    {dbStatus && (
+                      <span
+                        style={{
+                          fontSize: 11.5,
+                          fontWeight: 700,
+                          padding: '3px 10px',
+                          borderRadius: 999,
+                          background: dbStatus.activeTarget === 'secondary' ? 'rgba(239,68,68,0.14)' : 'rgba(16,185,129,0.14)',
+                          color: dbStatus.activeTarget === 'secondary' ? '#dc2626' : '#059669',
+                        }}
+                      >
+                        {dbStatus.activeTarget === 'secondary'
+                          ? `Live Transactions: Secondary (${dbStatus.backupDb})`
+                          : `Live Transactions: Primary (${dbStatus.primaryDb})`}
+                      </span>
+                    )}
+                    <span
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: 600,
+                        padding: '3px 10px',
+                        borderRadius: 999,
+                        background: dbStatus?.isSyncWindowNow ? 'rgba(16,185,129,0.14)' : 'rgba(99,102,241,0.12)',
+                        color: dbStatus?.isSyncWindowNow ? '#10b981' : '#6366f1',
+                      }}
+                    >
+                      {dbStatus?.syncMode === 'immediate'
+                        ? 'Immediate Dual-Write'
+                        : `Nightly Sync: ${dbStatus?.syncWindow || '12:00 AM - 03:00 AM'}`}
+                    </span>
+                  </div>
+                  <p style={{ fontSize: 13, color: 'var(--muted)', margin: '4px 0 0' }}>
+                    Daytime transactions run on Primary DB; nightly batch syncs to Backup (12 AM – 3 AM) with instant auto-failover
                   </p>
                 </div>
               </div>
-              <button type="button" className="btn-dash-action" onClick={handleSyncDb}>
-                <RefreshCw size={13} />
-                <span>Sync Now</span>
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <button type="button" className="btn-dash-action" onClick={() => setActiveSection('db-sync')}>
+                  <span>Open Sync &amp; Tracking</span>
+                  <ChevronRight size={14} />
+                </button>
+                <button type="button" className="btn-dash-primary" onClick={handleSyncDb} disabled={syncingDb}>
+                  <RefreshCw size={13} className={syncingDb ? 'spin-icon' : ''} />
+                  <span>{syncingDb ? 'Syncing...' : 'Sync Now'}</span>
+                </button>
+              </div>
             </div>
 
             {dbStatus ? (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 14px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
-                  <span style={{ color: 'var(--muted)' }}>Primary ({dbStatus.primaryDb})</span>
-                  <strong style={{ color: dbStatus.primaryHealthy ? '#16a34a' : '#dc2626' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 14, fontSize: 13 }}>
+                <div style={{ padding: '14px 16px', borderRadius: 12, background: 'var(--card-2)', border: '1px solid var(--border)', display: 'grid', gap: 4 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>Primary ({dbStatus.primaryDb})</span>
+                  <strong style={{ fontSize: 15, color: dbStatus.primaryHealthy ? 'var(--success)' : 'var(--danger)' }}>
                     {dbStatus.primaryHealthy ? 'Healthy' : 'Failover'}
                   </strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 14px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
-                  <span style={{ color: 'var(--muted)' }}>Backup ({dbStatus.backupDb || 'Off'})</span>
-                  <strong style={{ color: dbStatus.secondaryHealthy ? '#16a34a' : '#dc2626' }}>
-                    {dbStatus.secondaryHealthy ? 'Synced' : 'Offline'}
+                <div style={{ padding: '14px 16px', borderRadius: 12, background: 'var(--card-2)', border: '1px solid var(--border)', display: 'grid', gap: 4 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>Backup ({dbStatus.backupDb || 'Off'})</span>
+                  <strong style={{ fontSize: 15, color: dbStatus.secondaryHealthy ? 'var(--success)' : 'var(--danger)' }}>
+                    {dbStatus.secondaryHealthy ? 'Connected' : 'Offline'}
                   </strong>
                 </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '12px 14px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
-                  <span style={{ color: 'var(--muted)' }}>Pending Queue</span>
-                  <strong>{dbStatus.pendingPrimarySyncCount}</strong>
+                <div style={{ padding: '14px 16px', borderRadius: 12, background: 'var(--card-2)', border: '1px solid var(--border)', display: 'grid', gap: 4 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>Pending Nightly Queue</span>
+                  <strong style={{ fontSize: 15 }}>{dbStatus.pendingBackupSyncCount ?? 0} batches ({dbStatus.pendingBackupStatementsCount ?? 0} queries)</strong>
+                </div>
+                <div style={{ padding: '14px 16px', borderRadius: 12, background: 'var(--card-2)', border: '1px solid var(--border)', display: 'grid', gap: 4 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 600 }}>Last Sync</span>
+                  <strong style={{ fontSize: 15 }}>
+                    {dbStatus.lastBackupSyncAt
+                      ? new Date(dbStatus.lastBackupSyncAt).toLocaleString()
+                      : 'Scheduled 12 AM'}
+                  </strong>
                 </div>
               </div>
             ) : (
@@ -473,112 +597,569 @@ export default function SettingsIntegrationsPage({ collapsed }) {
             )}
           </div>
 
-          {/* 2. Integration Launchers (2-column compact professional grid) */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: 14 }}>
-          {/* Button 1: Notification Integration */}
-          <button
-            type="button"
-            onClick={() => setActiveSection('notifications')}
-            style={{
-              width: '100%',
-              textAlign: 'left',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 14,
-              padding: '16px 20px',
-              borderRadius: 14,
-              border: '1px solid var(--border)',
-              background: 'var(--card)',
-              color: 'var(--text)',
-              cursor: 'pointer',
-              boxShadow: 'var(--shadow-sm)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <div style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--accent-light)', color: 'var(--accent)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <Bell size={20} />
-              </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <strong style={{ fontSize: 15.5, fontWeight: 600 }}>Notification Integration</strong>
-                  <span
-                    style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      padding: '2px 9px',
-                      borderRadius: 999,
-                      background: fcmStatus?.configured ? 'var(--success-bg)' : 'var(--warning-bg)',
-                      color: fcmStatus?.configured ? 'var(--success-text)' : 'var(--warning-text)',
-                    }}
-                  >
-                    {fcmStatus?.configured ? `Connected (${fcmStatus.source})` : 'Setup Needed'}
-                  </span>
-                </div>
-                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
-                  Firebase Cloud Messaging (FCM) Server Key + Web, Desktop, Android & iOS push configurations
-                </p>
-              </div>
-            </div>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--accent)', fontWeight: 600, fontSize: 13 }}>
-              <span>Open</span>
-              <ChevronRight size={16} />
-            </span>
-          </button>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: 18 }}>
+            {[
+              {
+                key: 'notifications',
+                title: 'Notification Integration',
+                badge: fcmStatus?.configured ? `Connected (${fcmStatus.source})` : 'Setup Needed',
+                badgeOk: Boolean(fcmStatus?.configured),
+                storedApi: fcmStatus?.configured
+                  ? `Project: ${fcmStatus.projectId || 'FCM'}${fcmStatus.clientEmail ? ` • ${fcmStatus.clientEmail}` : ''}`
+                  : null,
+                desc: 'Firebase Cloud Messaging (FCM) Server Key + Web, Desktop, Android & iOS push configurations.',
+                meta: `FCM • ${totalDevices} registered devices`,
+                icon: Bell,
+                iconBg: 'var(--accent-light)',
+                iconColor: 'var(--accent)',
+              },
+              {
+                key: 'drive',
+                title: 'Google Drive Integration',
+                badge: driveStatus?.configured ? `Configured (${driveStatus.source})` : 'Virtual Mode',
+                badgeOk: Boolean(driveStatus?.configured),
+                storedApi: driveStatus?.configured
+                  ? `Folder: ${driveStatus.rootFolderId || 'Root'}${driveStatus.serviceAccountEmail ? ` • ${driveStatus.serviceAccountEmail}` : ''}`
+                  : null,
+                desc: 'Root Folder ID, Service Account credentials, client folder sync & fast video/media streaming uploads.',
+                meta: 'Service Account • Media Streaming',
+                icon: FolderOpen,
+                iconBg: 'var(--success-bg)',
+                iconColor: 'var(--success-text)',
+              },
+              {
+                key: 'gemini',
+                title: 'Google Gemini AI (Ask Ace AI)',
+                badge: geminiStatus?.configured ? `Connected (${geminiStatus.model || 'Gemini'})` : 'Local Fallback',
+                badgeOk: Boolean(geminiStatus?.configured),
+                storedApi: geminiStatus?.configured && geminiStatus?.maskedKey
+                  ? `API Key: ${geminiStatus.maskedKey}`
+                  : null,
+                desc: 'Connect your Google Gemini API key (AIza...) to power Ask Ace AI across the CRM.',
+                meta: `Model: ${geminiStatus?.model || 'gemini-2.5-flash'}`,
+                icon: Sparkles,
+                iconBg: 'rgba(139, 92, 246, 0.14)',
+                iconColor: '#8b5cf6',
+              },
+              {
+                key: 'whatsapp',
+                title: 'WhatsApp Business Cloud API',
+                badge: waConfig?.configured ? 'Configured' : 'Webhook Ready',
+                badgeOk: Boolean(waConfig?.configured),
+                storedApi: waConfig?.configured
+                  ? `Phone ID: ${waConfig.phoneNumberId || 'Set'}${waConfig.hasAccessToken ? ' • Token Saved' : ''}`
+                  : null,
+                desc: 'Meta Cloud API webhook URL, verify token & Phone Number ID for WhatsApp Inbox.',
+                meta: 'Meta Cloud API • Live Inbox',
+                icon: MessageCircle,
+                iconBg: 'rgba(16, 185, 129, 0.14)',
+                iconColor: '#10b981',
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  onClick={() => setActiveSection(item.key)}
+                  style={{
+                    width: '100%',
+                    minHeight: 196,
+                    textAlign: 'left',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    justifyContent: 'space-between',
+                    gap: 16,
+                    padding: '24px 26px',
+                    borderRadius: 16,
+                    border: item.badgeOk ? '1px solid rgba(16, 185, 129, 0.38)' : '1px solid var(--border)',
+                    background: 'var(--card)',
+                    color: 'var(--text)',
+                    cursor: 'pointer',
+                    boxShadow: 'var(--shadow-sm)',
+                    position: 'relative',
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 16, width: '100%' }}>
+                    <div
+                      style={{
+                        width: 52,
+                        height: 52,
+                        borderRadius: 14,
+                        background: item.iconBg,
+                        color: item.iconColor,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        flexShrink: 0,
+                      }}
+                    >
+                      <Icon size={24} />
+                    </div>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: 16.5, fontWeight: 700, color: 'var(--text)' }}>{item.title}</strong>
+                          <span
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              padding: '3px 10px',
+                              borderRadius: 999,
+                              background: item.badgeOk ? 'var(--success-bg)' : 'var(--warning-bg)',
+                              color: item.badgeOk ? 'var(--success-text)' : 'var(--warning-text)',
+                            }}
+                          >
+                            {item.badgeOk && <CheckCircle2 size={13} />}
+                            <span>{item.badge}</span>
+                          </span>
+                        </div>
+                        {item.badgeOk && (
+                          <span
+                            title="API Configured"
+                            style={{
+                              width: 28,
+                              height: 28,
+                              borderRadius: '50%',
+                              background: 'rgba(16, 185, 129, 0.14)',
+                              color: '#10b981',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <CheckCircle2 size={17} />
+                          </span>
+                        )}
+                      </div>
+                      <p style={{ margin: '8px 0 0', fontSize: 13.5, lineHeight: 1.5, color: 'var(--muted)' }}>
+                        {item.desc}
+                      </p>
 
-          {/* Button 2: Google Drive Integration */}
-          <button
-            type="button"
-            onClick={() => setActiveSection('drive')}
-            style={{
-              width: '100%',
-              textAlign: 'left',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 14,
-              padding: '16px 20px',
-              borderRadius: 14,
-              border: '1px solid var(--border)',
-              background: 'var(--card)',
-              color: 'var(--text)',
-              cursor: 'pointer',
-              boxShadow: 'var(--shadow-sm)',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-              <div style={{ width: 44, height: 44, borderRadius: 12, background: 'var(--success-bg)', color: 'var(--success-text)', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <FolderOpen size={20} />
-              </div>
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <strong style={{ fontSize: 15.5, fontWeight: 600 }}>Google Drive Integration</strong>
-                  <span
+                      {item.storedApi && (
+                        <div
+                          style={{
+                            marginTop: 12,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '6px 12px',
+                            borderRadius: 8,
+                            background: 'var(--card-2)',
+                            border: '1px solid var(--border)',
+                            fontSize: 12,
+                            fontWeight: 600,
+                            color: 'var(--text)',
+                            maxWidth: '100%',
+                          }}
+                        >
+                          <KeyRound size={13} color="#10b981" style={{ flexShrink: 0 }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {item.storedApi}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div
                     style={{
-                      fontSize: 11.5,
-                      fontWeight: 600,
-                      padding: '2px 9px',
-                      borderRadius: 999,
-                      background: driveStatus?.configured ? 'var(--success-bg)' : 'var(--warning-bg)',
-                      color: driveStatus?.configured ? 'var(--success-text)' : 'var(--warning-text)',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      paddingTop: 14,
+                      borderTop: '1px solid var(--border)',
+                      width: '100%',
                     }}
                   >
-                    {driveStatus?.configured ? `Configured (${driveStatus.source})` : 'Virtual Mode'}
-                  </span>
-                </div>
-                <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
-                  Root Folder ID, Service Account credentials, client folder sync & fast video/media streaming uploads
-                </p>
-              </div>
-            </div>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--accent)', fontWeight: 600, fontSize: 13 }}>
-              <span>Open</span>
-              <ChevronRight size={16} />
-            </span>
-          </button>
+                    <span style={{ fontSize: 12.5, fontWeight: 500, color: 'var(--muted)' }}>{item.meta}</span>
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        padding: '6px 14px',
+                        borderRadius: 999,
+                        background: 'var(--accent-light)',
+                        color: 'var(--accent)',
+                        fontWeight: 600,
+                        fontSize: 13,
+                      }}
+                    >
+                      <span>Configure</span>
+                      <ChevronRight size={15} />
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
           </div>
         </div>
       )}
+
+      {/* SUBPAGE 3: GOOGLE GEMINI AI */}
+      {activeSection === 'gemini' && (
+        <div className="card" style={{ padding: 22, maxWidth: 640 }}>
+          <h3 style={{ marginTop: 0, fontSize: 16, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <KeyRound size={17} style={{ color: 'var(--accent)' }} /> Google Gemini API Key (Ask Ace AI)
+          </h3>
+          <p style={{ fontSize: 13, color: 'var(--muted)' }}>
+            Active key: <code>{geminiStatus?.maskedKey || 'None (Local Dispatcher Mode)'}</code> • Model: <code>{geminiStatus?.model || 'gemini-2.5-flash'}</code>
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!geminiKey.trim()) return;
+              setSavingGemini(true);
+              setError('');
+              setMessage('');
+              try {
+                const res = await api.authFetch('/api/claude/key', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ apiKey: geminiKey.trim() }),
+                });
+                const d = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(d.error || 'Failed to save Gemini key');
+                setGeminiStatus(d);
+                setGeminiKey('');
+                setMessage('Google Gemini API Key saved and activated for Ask Ace AI!');
+              } catch (err) {
+                setError(err.message);
+              } finally {
+                setSavingGemini(false);
+              }
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
+            <input
+              type="password"
+              required
+              placeholder="Paste Google Gemini API Key (AIza...)"
+              value={geminiKey}
+              onChange={(e) => setGeminiKey(e.target.value)}
+              style={inputStyle}
+            />
+            <div>
+              <button type="submit" className="btn-primary" disabled={savingGemini}>
+                {savingGemini ? 'Saving...' : 'Save Gemini API Key'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SUBPAGE 4: WHATSAPP BUSINESS CLOUD API */}
+      {activeSection === 'whatsapp' && (
+        <div className="card" style={{ padding: 22, maxWidth: 680 }}>
+          <h3 style={{ marginTop: 0, fontSize: 16, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <MessageCircle size={17} style={{ color: '#10b981' }} /> WhatsApp Business Cloud API
+          </h3>
+          <p style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+            Webhook URL for Meta Developer Console: <code>{waConfig.webhookUrl || 'https://your-api-domain/api/whatsapp/webhook'}</code>
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setSavingWa(true);
+              setError('');
+              setMessage('');
+              try {
+                const res = await api.authFetch('/api/integrations/whatsapp-config', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ verifyToken: waVerifyToken, phoneNumberId: waPhoneId, accessToken: waAccessToken }),
+                });
+                const d = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(d.error || 'Failed to save WhatsApp settings');
+                setMessage(d.message || 'WhatsApp settings saved!');
+                loadAll();
+              } catch (err) {
+                setError(err.message);
+              } finally {
+                setSavingWa(false);
+              }
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Webhook Verify Token</label>
+              <input type="text" placeholder="e.g. ace_os_wa_verify_123" value={waVerifyToken} onChange={(e) => setWaVerifyToken(e.target.value)} style={inputStyle} />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Phone Number ID</label>
+              <input type="text" placeholder="Meta WhatsApp Phone Number ID" value={waPhoneId} onChange={(e) => setWaPhoneId(e.target.value)} style={inputStyle} />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Permanent Access Token</label>
+              <input type="password" placeholder={waConfig.hasAccessToken ? 'Saved (enter new token to replace)' : 'EAAG...'} value={waAccessToken} onChange={(e) => setWaAccessToken(e.target.value)} style={inputStyle} />
+            </div>
+            <div>
+              <button type="submit" className="btn-primary" disabled={savingWa}>
+                {savingWa ? 'Saving...' : 'Save WhatsApp Settings'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SUBPAGE: DATABASE SYNC & FAILOVER TRACKING */}
+      {activeSection === 'db-sync' && (
+        <div style={{ display: 'grid', gap: 18 }}>
+          {/* Active Transaction DB Banner */}
+          <div
+            style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              flexWrap: 'wrap',
+              gap: 12,
+              padding: '14px 18px',
+              borderRadius: 12,
+              background: dbStatus?.activeTarget === 'secondary' ? 'rgba(239,68,68,0.1)' : 'rgba(16,185,129,0.1)',
+              border: `1px solid ${dbStatus?.activeTarget === 'secondary' ? 'rgba(239,68,68,0.3)' : 'rgba(16,185,129,0.3)'}`,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <Database size={20} color={dbStatus?.activeTarget === 'secondary' ? '#dc2626' : '#059669'} />
+              <div>
+                <div style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                  Currently Serving Live CRM Transactions
+                </div>
+                <div style={{ fontSize: 15, fontWeight: 700, color: dbStatus?.activeTarget === 'secondary' ? '#dc2626' : '#059669' }}>
+                  {dbStatus
+                    ? dbStatus.activeTarget === 'secondary'
+                      ? `Secondary / Backup DB (${dbStatus.backupDb}) — Failover Mode Active`
+                      : `Primary DB (${dbStatus.primaryDb}) — Normal Mode`
+                    : 'Checking database connection...'}
+                </div>
+              </div>
+            </div>
+            <span
+              style={{
+                fontSize: 12,
+                fontWeight: 700,
+                padding: '5px 12px',
+                borderRadius: 999,
+                background: dbStatus?.activeTarget === 'secondary' ? '#dc2626' : '#059669',
+                color: '#fff',
+              }}
+            >
+              {dbStatus?.activeTarget === 'secondary' ? 'ACTIVE: SECONDARY' : 'ACTIVE: PRIMARY'}
+            </span>
+          </div>
+
+          {/* Top KPI Ribbon */}
+          <section className="dash-kpi-ribbon" style={{ marginBottom: 0 }}>
+            <div className="kpi-card card-emerald">
+              <div className="kpi-icon-wrap icon-emerald">
+                <Database size={22} />
+              </div>
+              <div className="kpi-content">
+                <span className="kpi-label">Primary DB ({dbStatus?.primaryDb || '—'})</span>
+                <div className="kpi-number-row">
+                  <span className="kpi-number" style={{ fontSize: '1.15rem' }}>
+                    {dbStatus?.primaryHealthy ? 'Healthy' : 'Failover'}
+                  </span>
+                  <span className="kpi-sub-badge badge-active">
+                    {dbStatus?.activeTarget === 'primary' ? 'Active' : 'Standby'}
+                  </span>
+                </div>
+                <span className="kpi-footer-note">Handles all live daytime transactions</span>
+              </div>
+            </div>
+
+            <div className="kpi-card card-purple">
+              <div className="kpi-icon-wrap icon-purple">
+                <ShieldCheck size={22} />
+              </div>
+              <div className="kpi-content">
+                <span className="kpi-label">Backup DB ({dbStatus?.backupDb || 'Off'})</span>
+                <div className="kpi-number-row">
+                  <span className="kpi-number" style={{ fontSize: '1.15rem' }}>
+                    {dbStatus?.secondaryHealthy ? 'Connected' : 'Offline'}
+                  </span>
+                  <span className="kpi-sub-badge badge-purple">
+                    {dbStatus?.failoverActive ? 'Serving Live' : 'Auto-Failover Ready'}
+                  </span>
+                </div>
+                <span className="kpi-footer-note">Takes over instantly if Primary fails</span>
+              </div>
+            </div>
+
+            <div className="kpi-card card-indigo">
+              <div className="kpi-icon-wrap icon-indigo">
+                <Clock size={22} />
+              </div>
+              <div className="kpi-content">
+                <span className="kpi-label">Pending Nightly Queue</span>
+                <div className="kpi-number-row">
+                  <span className="kpi-number">{dbStatus?.pendingBackupSyncCount ?? 0}</span>
+                  <span className="kpi-sub-badge badge-active">
+                    {dbStatus?.pendingBackupStatementsCount ?? 0} queries
+                  </span>
+                </div>
+                <span className="kpi-footer-note">
+                  Auto-syncs {dbStatus?.syncWindow || '12:00 AM - 03:00 AM'}
+                </span>
+              </div>
+            </div>
+
+            <div className="kpi-card card-rose">
+              <div className="kpi-icon-wrap icon-rose">
+                <RefreshCw size={22} />
+              </div>
+              <div className="kpi-content">
+                <span className="kpi-label">Failover Recovery Queue</span>
+                <div className="kpi-number-row">
+                  <span className="kpi-number">{dbStatus?.pendingPrimarySyncCount ?? 0}</span>
+                  <span className="kpi-sub-badge badge-active">
+                    {dbStatus?.pendingPrimarySyncCount ? 'Waiting Primary' : 'Clear'}
+                  </span>
+                </div>
+                <span className="kpi-footer-note">Backup writes awaiting Primary recovery</span>
+              </div>
+            </div>
+          </section>
+
+          {/* Schedule & Manual Sync Control Card */}
+          <div
+            style={{
+              background: 'var(--card, #fff)',
+              border: '1px solid var(--border, #e5e7eb)',
+              borderRadius: 14,
+              padding: 22,
+              display: 'grid',
+              gap: 16,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <h2 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>
+                  Nightly Backup Sync Schedule &amp; Tracking
+                </h2>
+                <p style={{ fontSize: 12.5, color: 'var(--muted)', margin: '4px 0 0' }}>
+                  All write queries execute on Primary DB during the day and queue locally. Between{' '}
+                  <strong>{dbStatus?.syncWindow || '12:00 AM - 03:00 AM'}</strong>, queued transactions automatically sync to Backup DB.
+                </p>
+              </div>
+              <button type="button" className="btn-dash-primary" onClick={handleSyncDb} disabled={syncingDb}>
+                <RefreshCw size={14} className={syncingDb ? 'spin-icon' : ''} />
+                <span>{syncingDb ? 'Syncing to Backup...' : 'Sync Now (Manual)'}</span>
+              </button>
+            </div>
+
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: 12, fontSize: 13 }}>
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>Sync Window Status</div>
+                <strong style={{ color: dbStatus?.isSyncWindowNow ? 'var(--success)' : 'var(--text)' }}>
+                  {dbStatus?.isSyncWindowNow ? 'Active Window (Syncing Automatically)' : `Scheduled (${dbStatus?.syncWindow || '12:00 AM - 03:00 AM'})`}
+                </strong>
+              </div>
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>Last Successful Sync</div>
+                <strong>
+                  {dbStatus?.lastBackupSyncAt ? new Date(dbStatus.lastBackupSyncAt).toLocaleString() : 'Not synced yet'}
+                </strong>
+              </div>
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>Last Sync Volume</div>
+                <strong>
+                  {dbStatus?.lastBackupSyncCount ?? 0} batches ({dbStatus?.lastBackupSyncStatements ?? 0} queries)
+                </strong>
+              </div>
+              <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
+                <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>Last Sync Trigger</div>
+                <strong style={{ textTransform: 'capitalize' }}>
+                  {dbStatus?.lastBackupSyncMode ? dbStatus.lastBackupSyncMode.replace('-', ' ') : '—'}
+                </strong>
+              </div>
+            </div>
+
+            {dbStatus?.lastBackupSyncError && (
+              <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(239,68,68,0.1)', border: '1px solid rgba(239,68,68,0.28)', color: '#dc2626', fontSize: 12.5 }}>
+                <strong>Last Backup Sync Error:</strong> {dbStatus.lastBackupSyncError}
+              </div>
+            )}
+
+            {dbStatus?.lastFailoverAt && (
+              <div style={{ padding: '10px 14px', borderRadius: 10, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.28)', color: '#b45309', fontSize: 12.5 }}>
+                <strong>Failover History:</strong> Last failover at {new Date(dbStatus.lastFailoverAt).toLocaleString()}
+                {dbStatus.lastRecoveredAt ? ` • Recovered at ${new Date(dbStatus.lastRecoveredAt).toLocaleString()}` : ''}
+                {dbStatus.lastError ? ` (${dbStatus.lastError})` : ''}
+              </div>
+            )}
+          </div>
+
+          {/* Recent Sync Activity Log */}
+          <div
+            style={{
+              background: 'var(--card, #fff)',
+              border: '1px solid var(--border, #e5e7eb)',
+              borderRadius: 14,
+              padding: 22,
+            }}
+          >
+            <h3 style={{ fontSize: 15, fontWeight: 700, margin: '0 0 12px' }}>Recent Sync Activity Log</h3>
+            {Array.isArray(dbStatus?.recentSyncLogs) && dbStatus.recentSyncLogs.length > 0 ? (
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead>
+                    <tr style={{ textAlign: 'left', borderBottom: '1px solid var(--border)', color: 'var(--muted)' }}>
+                      <th style={{ padding: '8px 10px' }}>Time</th>
+                      <th style={{ padding: '8px 10px' }}>Trigger</th>
+                      <th style={{ padding: '8px 10px' }}>Batches</th>
+                      <th style={{ padding: '8px 10px' }}>Queries</th>
+                      <th style={{ padding: '8px 10px' }}>Status</th>
+                      <th style={{ padding: '8px 10px' }}>Details</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {dbStatus.recentSyncLogs.map((log) => (
+                      <tr key={log.id} style={{ borderBottom: '1px solid var(--border)' }}>
+                        <td style={{ padding: '9px 10px' }}>{new Date(log.timestamp).toLocaleString()}</td>
+                        <td style={{ padding: '9px 10px', textTransform: 'capitalize' }}>
+                          {String(log.mode || 'manual').replace('-', ' ')}
+                        </td>
+                        <td style={{ padding: '9px 10px' }}>{log.batches ?? 0}</td>
+                        <td style={{ padding: '9px 10px' }}>{log.statements ?? 0}</td>
+                        <td style={{ padding: '9px 10px' }}>
+                          <span
+                            style={{
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 600,
+                              background:
+                                log.status === 'failed'
+                                  ? 'rgba(239,68,68,0.12)'
+                                  : 'rgba(16,185,129,0.12)',
+                              color: log.status === 'failed' ? '#dc2626' : '#10b981',
+                            }}
+                          >
+                            {log.status === 'up_to_date' ? 'Up to Date' : log.status}
+                          </span>
+                        </td>
+                        <td style={{ padding: '9px 10px', color: 'var(--muted)' }}>{log.error || 'Completed'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>
+                No sync runs recorded yet. Transactions will auto-sync tonight between 12:00 AM and 03:00 AM, or click &ldquo;Sync Now&rdquo; above.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* End of Integrations Subpages */}
 
       {/* SUBPAGE 1: NOTIFICATION INTEGRATION */}
       {activeSection === 'notifications' && (
@@ -621,41 +1202,6 @@ export default function SettingsIntegrationsPage({ collapsed }) {
           </div>
         </div>
 
-        <div className="kpi-card card-purple">
-          <div className="kpi-icon-wrap icon-purple">
-            <Database size={22} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Active MySQL DB</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number" style={{ fontSize: '1.15rem' }}>
-                {dbStatus ? (dbStatus.activeTarget === 'primary' ? dbStatus.primaryDb : dbStatus.backupDb) : '—'}
-              </span>
-              <span className="kpi-sub-badge badge-purple">
-                {dbStatus?.failoverActive ? 'Failover' : 'Primary'}
-              </span>
-            </div>
-            <span className="kpi-footer-note">
-              Backup: {dbStatus?.backupDb || 'Disabled'} ({dbStatus?.secondaryHealthy ? 'Synced' : 'Offline'})
-            </span>
-          </div>
-        </div>
-
-        <div className="kpi-card card-rose">
-          <div className="kpi-icon-wrap icon-rose">
-            <ShieldCheck size={22} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Failover Sync Queue</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{dbStatus?.pendingPrimarySyncCount ?? 0}</span>
-              <span className="kpi-sub-badge badge-active">
-                {dbStatus?.primaryHealthy ? 'All Synced' : 'Queued'}
-              </span>
-            </div>
-            <span className="kpi-footer-note">Automatic dual-write replication</span>
-          </div>
-        </div>
       </section>
 
       {/* 3. Full-Width Two-Column Workspace */}
@@ -1000,51 +1546,6 @@ export default function SettingsIntegrationsPage({ collapsed }) {
             </form>
           </div>
 
-          {/* Database Failover Card */}
-          <div
-            style={{
-              background: 'var(--card, #fff)',
-              border: '1px solid var(--border, #e5e7eb)',
-              borderRadius: 14,
-              padding: 22,
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <Database size={18} color="#10b981" />
-                <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>MySQL Failover</h2>
-              </div>
-              <button type="button" className="btn-dash-action" onClick={handleSyncDb}>
-                <RefreshCw size={13} />
-                <span>Sync</span>
-              </button>
-            </div>
-
-            {dbStatus ? (
-              <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 8, background: 'var(--card-2)' }}>
-                  <span style={{ color: 'var(--muted)' }}>Primary ({dbStatus.primaryDb})</span>
-                  <strong style={{ color: dbStatus.primaryHealthy ? '#16a34a' : '#dc2626' }}>
-                    {dbStatus.primaryHealthy ? 'Healthy' : 'Failover'}
-                  </strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 8, background: 'var(--card-2)' }}>
-                  <span style={{ color: 'var(--muted)' }}>Backup ({dbStatus.backupDb || 'Off'})</span>
-                  <strong style={{ color: dbStatus.secondaryHealthy ? '#16a34a' : '#dc2626' }}>
-                    {dbStatus.secondaryHealthy ? 'Synced' : 'Offline'}
-                  </strong>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderRadius: 8, background: 'var(--card-2)' }}>
-                  <span style={{ color: 'var(--muted)' }}>Pending Queue</span>
-                  <strong>{dbStatus.pendingPrimarySyncCount}</strong>
-                </div>
-              </div>
-            ) : (
-              <p style={{ fontSize: 12, color: 'var(--muted)', margin: 0 }}>
-                Database status will appear once connected to backend.
-              </p>
-            )}
-          </div>
         </div>
       </div>
       </>
@@ -1177,6 +1678,147 @@ export default function SettingsIntegrationsPage({ collapsed }) {
           </div>
         </form>
       </div>
+      )}
+
+      {/* SMART MANUAL DB SYNC CONFIRMATION MODAL */}
+      {showSyncConfirmModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.58)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            zIndex: 9999,
+            padding: 16,
+          }}
+          onClick={() => setShowSyncConfirmModal(false)}
+        >
+          <div
+            style={{
+              width: '100%',
+              maxWidth: 520,
+              background: 'var(--card, #fff)',
+              border: '1px solid var(--border, #e5e7eb)',
+              borderRadius: 16,
+              padding: 24,
+              boxShadow: '0 24px 48px rgba(0,0,0,0.22)',
+              display: 'grid',
+              gap: 16,
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div
+                style={{
+                  width: 44,
+                  height: 44,
+                  borderRadius: 12,
+                  background: 'rgba(16, 185, 129, 0.14)',
+                  color: '#10b981',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <Database size={22} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700, color: 'var(--text)' }}>
+                  Confirm Manual Database Sync
+                </h3>
+                <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                  Review what will happen when you run manual sync right now
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: 'var(--card-2, #f8fafc)',
+                border: '1px solid var(--border, #e5e7eb)',
+                borderRadius: 12,
+                padding: '14px 16px',
+                display: 'grid',
+                gap: 10,
+                fontSize: 13,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 9 }}>
+                <CheckCircle2 size={16} color="#10b981" style={{ marginTop: 2, flexShrink: 0 }} />
+                <span>
+                  <strong>Live Health Check:</strong> Both Primary (<code>{dbStatus?.primaryDb || 'primary'}</code>) and Backup (<code>{dbStatus?.backupDb || 'backup'}</code>) database connections will be verified.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 9 }}>
+                <CheckCircle2 size={16} color="#10b981" style={{ marginTop: 2, flexShrink: 0 }} />
+                <span>
+                  <strong>Immediate Primary → Backup Sync:</strong> Without waiting for the 12:00 AM – 03:00 AM nightly window,{' '}
+                  <strong>{dbStatus?.pendingBackupSyncCount ?? 0} batches ({dbStatus?.pendingBackupStatementsCount ?? 0} SQL queries)</strong> will be synced to the Backup DB right now.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 9 }}>
+                <CheckCircle2 size={16} color="#10b981" style={{ marginTop: 2, flexShrink: 0 }} />
+                <span>
+                  <strong>Failover Recovery Check:</strong> Any pending failover writes on Backup ({dbStatus?.pendingPrimarySyncCount ?? 0}) will be replayed back to the Primary DB.
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 9 }}>
+                <CheckCircle2 size={16} color="#10b981" style={{ marginTop: 2, flexShrink: 0 }} />
+                <span>
+                  <strong>Zero Downtime &amp; Audit Log:</strong> Live CRM transactions will continue without interruption, and a <strong>Manual</strong> trigger entry will be recorded in the Sync Activity Log.
+                </span>
+              </div>
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                padding: '10px 12px',
+                borderRadius: 10,
+                border: `1px solid ${syncConfirmChecked ? '#10b981' : 'var(--border)'}`,
+                background: syncConfirmChecked ? 'rgba(16, 185, 129, 0.08)' : 'transparent',
+                cursor: 'pointer',
+                fontSize: 13,
+                fontWeight: 600,
+                color: 'var(--text)',
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={syncConfirmChecked}
+                onChange={(e) => setSyncConfirmChecked(e.target.checked)}
+                style={{ width: 16, height: 16, accentColor: '#10b981', cursor: 'pointer' }}
+              />
+              <span>I understand — run Manual DB Sync right now</span>
+            </label>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="btn-dash-action"
+                onClick={() => setShowSyncConfirmModal(false)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-dash-primary"
+                disabled={!syncConfirmChecked || syncingDb}
+                onClick={executeManualDbSync}
+                style={{ opacity: syncConfirmChecked ? 1 : 0.5, cursor: syncConfirmChecked ? 'pointer' : 'not-allowed' }}
+              >
+                <RefreshCw size={14} />
+                <span>Confirm &amp; Run Sync</span>
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
