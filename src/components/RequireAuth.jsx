@@ -13,6 +13,11 @@ export default function RequireAuth({ children, roles }){
   }
   if (!Array.isArray(userRoles)) userRoles = userRoles ? [userRoles] : []
   const normalizedUserRoles = userRoles.map(r => String(r).toLowerCase())
+  const isHead = normalizedUserRoles.some(r => ['department_head', 'dept_manager'].includes(r))
+  const deptText = `${user?.department || ''} ${user?.designation || ''} ${user?.name || ''}`.toLowerCase()
+  if (isHead && /\b(tech|it|developer|website)\b/.test(deptText)) {
+    normalizedUserRoles.push('tech_head')
+  }
   if(allowed.length && (!user || !normalizedUserRoles.some(r=> allowed.includes(r)))){
     return <Navigate to="/" replace />
   }

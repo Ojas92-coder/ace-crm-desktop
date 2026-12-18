@@ -28,6 +28,7 @@ import Proposals from './pages/Proposals'
 import SalesLeadsTeam from './pages/SalesLeadsTeam'
 import FounderPortal from './pages/FounderPortal'
 import HrAttendance from './pages/HrAttendance'
+import MarkAttendance from './pages/MarkAttendance'
 import BuildApprovalTeamPage from './pages/BuildApprovalTeamPage'
 import DepartmentBoards from './pages/DepartmentBoards'
 import ClaudeCopilotDrawer from './components/ClaudeCopilotDrawer'
@@ -75,8 +76,9 @@ export default function App(){
           <Route path="/ace/calls-followups" element={<RequireAuth><CallsFollowups collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/proposals" element={<RequireAuth><Proposals collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/sales-leads-team" element={<RequireAuth><SalesLeadsTeam collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/ace/founder-portal" element={<RequireAuth roles={["superadmin","founder"]}><FounderPortal collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/ace/hr-attendance" element={<RequireAuth><HrAttendance collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/founder-portal" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><FounderPortal collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/hr-attendance" element={<RequireAuth roles={["superadmin","founder","admin","hr","operations","department_head","dept_manager","tech_head"]}><HrAttendance collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/mark-attendance" element={<RequireAuth><MarkAttendance collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/department-boards" element={<RequireAuth><DepartmentBoards collapsed={collapsed} /></RequireAuth>} />
           <Route path="/clients" element={<RequireAuth><Clients collapsed={collapsed} /></RequireAuth>} />
           <Route path="/clients/:id" element={<RequireAuth><ClientDashboard collapsed={collapsed} /></RequireAuth>} />
@@ -87,10 +89,10 @@ export default function App(){
           <Route path="/meetings" element={<RequireAuth><Meetings collapsed={collapsed} /></RequireAuth>} />
           <Route path="/messages" element={<RequireAuth><Messages collapsed={collapsed} /></RequireAuth>} />
           <Route path="/onboarding" element={<RequireAuth><Onboarding collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/users" element={<RequireAuth roles={["superadmin","admin"]}><Users collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/security" element={<RequireAuth roles={["superadmin"]}><SecurityLogs collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/ace/approval-team" element={<RequireAuth roles={["superadmin","founder"]}><BuildApprovalTeamPage collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/ace/settings-integrations" element={<RequireAuth roles={["superadmin","founder"]}><SettingsIntegrationsPage collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/users" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><Users collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/security" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><SecurityLogs collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/approval-team" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><BuildApprovalTeamPage collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/settings-integrations" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]}><SettingsIntegrationsPage collapsed={collapsed} /></RequireAuth>} />
 
           {ACE_OS_SECTIONS.flatMap((group) =>
             group.items

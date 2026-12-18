@@ -1,8 +1,24 @@
-const { app, BrowserWindow, shell, ipcMain, Notification } = require('electron');
+const { app, BrowserWindow, shell, ipcMain, Notification, Tray, Menu, nativeImage } = require('electron');
 const path = require('path');
 
 const isDev = !app.isPackaged;
 let mainWindow = null;
+let tray = null;
+let isQuitting = false;
+
+// 16x16 indigo PNG icon for Windows System Tray background mode
+const TRAY_ICON_DATA_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWklEQVR42mNgGDbgP3L4z8DAwMDAxMDAwMTAxMjIyMDAxMDEwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIAADE8Q31V4fG0AAAAABJRU5ErkJggg==';
+
+function showMainWindow() {
+  if (!mainWindow) {
+    createMainWindow();
+    return;
+  }
+  if (!mainWindow.isVisible()) mainWindow.show();
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.focus();
+}
 
 function createMainWindow() {
   mainWindow = new BrowserWindow({
@@ -30,6 +46,14 @@ function createMainWindow() {
     shell.openExternal(url);
     return { action: 'deny' };
   });
+
+  // Keep running in System Tray when user closes the window so device push notifications still arrive
+  mainWindow.on('close', (event) => {
+    if (!isQuitting) {
+      event.preventDefault();
+      mainWindow.hide();
+    }
+  });
 }
 
 ipcMain.on('ace:notify', (_event, payload = {}) => {
@@ -39,15 +63,12 @@ ipcMain.on('ace:notify', (_event, payload = {}) => {
     body: String(payload.body || ''),
   });
   notif.on('click', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.focus();
-      if (payload.route) {
-        mainWindow.webContents.send('ace:notification-click', {
-          id: payload.id || null,
-          route: payload.route,
-        });
-      }
+    showMainWindow();
+    if (mainWindow && payload.route) {
+      mainWindow.webContents.send('ace:notification-click', {
+        id: payload.id || null,
+        route: payload.route,
+      });
     }
   });
   notif.show();
@@ -58,15 +79,40 @@ app.whenReady().then(() => {
     app.setAppUserModelId('in.acemarketing.aceos');
   }
   createMainWindow();
+
+  try {
+    const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
+    tray = new Tray(icon);
+    tray.setToolTip('Ace OS — Running in background for live notifications');
+    const contextMenu = Menu.buildFromTemplate([
+      { label: 'Open Ace OS', click: () => showMainWindow() },
+      { type: 'separator' },
+      {
+        label: 'Quit Ace OS',
+        click: () => {
+          isQuitting = true;
+          app.quit();
+        },
+      },
+    ]);
+    tray.setContextMenu(contextMenu);
+    tray.on('click', () => showMainWindow());
+    tray.on('double-click', () => showMainWindow());
+  } catch {
+    // Ignore tray init errors on unsupported environments
+  }
+
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow();
-    }
+    showMainWindow();
   });
 });
 
+app.on('before-quit', () => {
+  isQuitting = true;
+});
+
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+  if (isQuitting && process.platform !== 'darwin') {
     app.quit();
   }
 });

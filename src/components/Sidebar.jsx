@@ -182,7 +182,13 @@ export default function Sidebar({ collapsed = false, onToggle }) {
 
   const canSeeItem = (item) => {
     if (!item.roles || item.roles.length === 0) return true
-    return item.roles.some((r) => normalizedRoles.includes(r.toLowerCase()))
+    const effectiveRoles = [...normalizedRoles]
+    const isHead = effectiveRoles.some((r) => ['department_head', 'dept_manager'].includes(r))
+    const deptText = `${user?.department || ''} ${user?.designation || ''} ${user?.name || ''}`.toLowerCase()
+    if (isHead && /\b(tech|it|developer|website)\b/.test(deptText)) {
+      effectiveRoles.push('tech_head')
+    }
+    return item.roles.some((r) => effectiveRoles.includes(r.toLowerCase()))
   }
 
   const getBadgeCount = (path) => {
