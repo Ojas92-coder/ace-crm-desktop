@@ -13,7 +13,7 @@ import {
   AlertTriangle,
   Sparkles
 } from 'lucide-react'
-import { authFetch } from '../utils/api'
+import { authFetch, resolveUrl } from '../utils/api'
 import auth from '../utils/auth'
 import '../components/dashboard.css'
 
@@ -57,7 +57,16 @@ export default function MyWork({ collapsed }) {
       if (!res.ok) throw new Error('Failed to load My Work')
       const data = await res.json()
       const list = data?.sections?.tasks || data?.tasks || []
-      setTasks(Array.isArray(list) ? list : [])
+      const arr = Array.isArray(list) ? list : []
+      setTasks(arr)
+      const activeCount = Array.isArray(data?.sections?.assigned)
+        ? data.sections.assigned.length
+        : arr.filter(
+            (t) =>
+              t.board_column !== 'done' &&
+              !['completed', 'done', 'published', 'approved', 'cancelled'].includes(String(t.status || '').toLowerCase())
+          ).length
+      window.dispatchEvent(new CustomEvent('ace-mywork-updated', { detail: { count: activeCount } }))
     } catch (err) {
       console.error('MyWork load error:', err)
     } finally {
@@ -397,7 +406,7 @@ export default function MyWork({ collapsed }) {
                           const rawUrl = att.url || att.path || ''
                           const fullUrl = rawUrl.startsWith('http')
                             ? rawUrl
-                            : `${localStorage.getItem('ace_api_base') || 'http://127.0.0.1:4000'}${rawUrl.startsWith('/') ? '' : '/'}${rawUrl}`
+                            : resolveUrl(rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`)
                           return (
                             <a
                               key={idx}

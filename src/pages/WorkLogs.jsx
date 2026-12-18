@@ -609,6 +609,7 @@ export default function WorkLogs({ collapsed }) {
         const rawT = await refreshTasks.json()
         setTasksList(Array.isArray(rawT) ? rawT : (rawT?.tasks || []))
       }
+      window.dispatchEvent(new Event('ace-mywork-updated'))
     } catch (err) {
       alert(err.message || 'Failed to save task')
       return

@@ -113,4 +113,20 @@ export async function logout(refreshToken) {
   window.location.hash = '#/login';
 }
 
-export default { authFetch, logout };
+export async function get(input) {
+  const res = await authFetch(input);
+  if (!res.ok) throw new Error(`GET ${input} failed (${res.status})`);
+  return res.json();
+}
+
+export async function post(input, body = {}) {
+  const res = await authFetch(input, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`POST ${input} failed (${res.status})`);
+  return res.json();
+}
+
+export default { authFetch, logout, get, post };

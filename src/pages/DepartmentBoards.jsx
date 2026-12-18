@@ -175,6 +175,8 @@ export default function DepartmentBoards({ collapsed }) {
         throw new Error(err.error || err.message || 'Could not update task stage');
       }
       await loadBoard(true);
+      window.dispatchEvent(new Event('ace-mywork-updated'));
+      window.dispatchEvent(new Event('ace-donetoday-updated'));
     } catch (err) {
       alert(err.message || 'Failed to move task');
     } finally {

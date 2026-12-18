@@ -1,5 +1,5 @@
-import React from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import React, { useEffect, useState } from 'react'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
   Sparkles,
@@ -69,7 +69,110 @@ const ICON_MAP = {
 
 export default function Sidebar({ collapsed = false, onToggle }) {
   const navigate = useNavigate()
+  const location = useLocation()
   const user = auth.getUser()
+  const [unreadChatCount, setUnreadChatCount] = useState(0)
+  const [myWorkCount, setMyWorkCount] = useState(0)
+  const [doneTodayUnseen, setDoneTodayUnseen] = useState(0)
+  const [routeNotifyCounts, setRouteNotifyCounts] = useState({})
+
+  // Clear route-specific unread notifications when user opens that feature page
+  useEffect(() => {
+    if (!user || !location.pathname) return
+    const currentPath = location.pathname
+    setRouteNotifyCounts((prev) => {
+      if (!prev[currentPath]) return prev
+      const next = { ...prev }
+      delete next[currentPath]
+      return next
+    })
+    api.post('/api/notifications/mark-route-read', { route: currentPath }).catch(() => {})
+  }, [location.pathname, user?.id])
+
+  useEffect(() => {
+    if (!user) return undefined
+    let mounted = true
+    const getTodayKey = () => {
+      const d = new Date()
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    }
+    const fetchCounts = async () => {
+      try {
+        const todayStr = getTodayKey()
+        const [chatRes, workRes, doneRes, notifRes] = await Promise.allSettled([
+          api.get('/api/teams/status'),
+          api.get('/api/tasks/my-work'),
+          api.get(`/api/tasks/done-today?date=${todayStr}`),
+          api.get('/api/notifications/sidebar-counts'),
+        ])
+        if (mounted && chatRes.status === 'fulfilled' && typeof chatRes.value?.unreadTotal === 'number') {
+          setUnreadChatCount(chatRes.value.unreadTotal)
+        }
+        if (mounted && workRes.status === 'fulfilled') {
+          const sections = workRes.value?.sections
+          const assignedList = Array.isArray(sections?.assigned)
+            ? sections.assigned
+            : (Array.isArray(sections?.tasks)
+                ? sections.tasks.filter(
+                    (t) =>
+                      t.board_column !== 'done' &&
+                      !['completed', 'done', 'published', 'approved', 'cancelled'].includes(String(t.status || '').toLowerCase())
+                  )
+                : [])
+          setMyWorkCount(assignedList.length)
+        }
+        if (mounted && doneRes.status === 'fulfilled') {
+          const totalDone = Number(doneRes.value?.stats?.tasksDone ?? doneRes.value?.tasks?.length ?? 0)
+          const seenKey = `ace_done_today_seen_${user?.id || 'u'}_${todayStr}`
+          const seenCount = Number(localStorage.getItem(seenKey) || 0)
+          if (totalDone < seenCount) {
+            localStorage.setItem(seenKey, String(totalDone))
+            setDoneTodayUnseen(0)
+          } else {
+            setDoneTodayUnseen(Math.max(0, totalDone - seenCount))
+          }
+        }
+        if (mounted && notifRes.status === 'fulfilled' && notifRes.value?.routeCounts) {
+          setRouteNotifyCounts(notifRes.value.routeCounts)
+        }
+      } catch {
+        // ignore background polling errors
+      }
+    }
+    fetchCounts()
+    const timer = setInterval(fetchCounts, 8000)
+    const onUnreadChanged = (ev) => {
+      if (typeof ev?.detail?.unreadTotal === 'number') {
+        setUnreadChatCount(ev.detail.unreadTotal)
+      } else {
+        fetchCounts()
+      }
+    }
+    const onMyWorkChanged = (ev) => {
+      if (typeof ev?.detail?.count === 'number') {
+        setMyWorkCount(ev.detail.count)
+      } else {
+        fetchCounts()
+      }
+    }
+    const onDoneTodayChanged = (ev) => {
+      if (typeof ev?.detail?.count === 'number') {
+        setDoneTodayUnseen(ev.detail.count)
+      } else {
+        fetchCounts()
+      }
+    }
+    window.addEventListener('ace-chat-unread-updated', onUnreadChanged)
+    window.addEventListener('ace-mywork-updated', onMyWorkChanged)
+    window.addEventListener('ace-donetoday-updated', onDoneTodayChanged)
+    return () => {
+      mounted = false
+      clearInterval(timer)
+      window.removeEventListener('ace-chat-unread-updated', onUnreadChanged)
+      window.removeEventListener('ace-mywork-updated', onMyWorkChanged)
+      window.removeEventListener('ace-donetoday-updated', onDoneTodayChanged)
+    }
+  }, [user?.id])
   let roles = user?.roles || (user?.role ? [user.role] : [])
   if (typeof roles === 'string') {
     try { roles = JSON.parse(roles) } catch (e) { roles = [roles] }
@@ -80,6 +183,13 @@ export default function Sidebar({ collapsed = false, onToggle }) {
   const canSeeItem = (item) => {
     if (!item.roles || item.roles.length === 0) return true
     return item.roles.some((r) => normalizedRoles.includes(r.toLowerCase()))
+  }
+
+  const getBadgeCount = (path) => {
+    if (path === '/messages') return Math.max(unreadChatCount, Number(routeNotifyCounts['/messages'] || 0))
+    if (path === '/ace/my-work') return Math.max(myWorkCount, Number(routeNotifyCounts['/ace/my-work'] || 0))
+    if (path === '/ace/done-today') return doneTodayUnseen
+    return Number(routeNotifyCounts[path] || 0)
   }
 
   return (
@@ -117,9 +227,36 @@ export default function Sidebar({ collapsed = false, onToggle }) {
                     end={item.path === '/'}
                     className={({ isActive }) => (isActive ? 'active' : '')}
                     title={item.label}
+                    style={{ position: 'relative' }}
                   >
                     <Icon size={18} strokeWidth={2.2} className="menu-icon" />
                     <span className="label">{item.label}</span>
+                    {getBadgeCount(item.path) > 0 && (
+                      <span
+                        className="nav-unread-badge"
+                        style={{
+                          marginLeft: 'auto',
+                          minWidth: 20,
+                          height: 20,
+                          padding: '0 6px',
+                          borderRadius: 999,
+                          background: '#ef4444',
+                          color: '#ffffff',
+                          fontSize: 11,
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          lineHeight: 1,
+                          boxShadow: '0 2px 6px rgba(239, 68, 68, 0.35)',
+                          ...(collapsed
+                            ? { position: 'absolute', top: 6, right: 6, minWidth: 16, height: 16, padding: '0 4px', fontSize: 10 }
+                            : {}),
+                        }}
+                      >
+                        {getBadgeCount(item.path) > 99 ? '99+' : getBadgeCount(item.path)}
+                      </span>
+                    )}
                   </NavLink>
                 )
               })}

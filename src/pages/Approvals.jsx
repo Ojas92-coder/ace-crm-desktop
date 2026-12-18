@@ -30,7 +30,10 @@ function formatNumber(value) {
 export default function Approvals({ collapsed }) {
   const navigate = useNavigate()
   const [tasks, setTasks] = useState([])
+  const [creativeApprovals, setCreativeApprovals] = useState([])
   const [clients, setClients] = useState([])
+  const [stageFilter, setStageFilter] = useState('all')
+  const [busyApprovalId, setBusyApprovalId] = useState(null)
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [showForm, setShowForm] = useState(false)
@@ -40,18 +43,22 @@ export default function Approvals({ collapsed }) {
   async function load() {
     setLoading(true)
     try {
-      const [tres, cres] = await Promise.all([
+      const [tres, cres, ares] = await Promise.all([
         authFetch('/api/tasks?scope=approvals'),
-        authFetch('/api/clients')
+        authFetch('/api/clients'),
+        authFetch('/api/approvals'),
       ])
       if (!tres.ok) throw new Error('Failed to load tasks')
       if (!cres.ok) throw new Error('Failed to load clients')
       const rawT = await tres.json()
       const rawC = await cres.json()
+      const rawA = ares.ok ? await ares.json() : {}
       const tlist = Array.isArray(rawT) ? rawT : (rawT?.tasks || [])
       const clist = Array.isArray(rawC) ? rawC : (rawC?.clients || [])
+      const alist = Array.isArray(rawA?.approvals) ? rawA.approvals : (Array.isArray(rawA) ? rawA : [])
       setTasks(tlist)
       setClients(clist)
+      setCreativeApprovals(alist)
     } catch (e) {
       console.error('Approvals fetch error:', e)
     } finally {
@@ -71,7 +78,82 @@ export default function Approvals({ collapsed }) {
 
   const current = auth.getUser()
   const roles = current?.roles || (current?.role ? [current.role] : [])
-  const isAdmin = roles.some(r => typeof r === 'string' && ['admin', 'superadmin'].includes(r.toLowerCase()))
+  const isAdmin = roles.some(r => typeof r === 'string' && ['admin', 'superadmin', 'founder', 'operations'].includes(r.toLowerCase()))
+
+  const stepCounts = useMemo(() => {
+    const map = {
+      step_1_dept_manager: 0,
+      step_2_sm_assistant: 0,
+      step_3_final_check: 0,
+      client_approval: 0,
+      rejected: 0,
+      approved: 0,
+    }
+    creativeApprovals.forEach((a) => {
+      const st = a.current_stage || 'step_1_dept_manager'
+      if (map[st] !== undefined) map[st] += 1
+    })
+    return map
+  }, [creativeApprovals])
+
+  const filteredCreative = useMemo(() => {
+    return creativeApprovals.filter((a) => {
+      if (stageFilter !== 'all' && a.current_stage !== stageFilter) return false
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim()
+        const match = [a.task_title, a.client_name, a.assignee_name, a.file_name]
+          .filter(Boolean)
+          .some((v) => String(v).toLowerCase().includes(q))
+        if (!match) return false
+      }
+      return true
+    })
+  }, [creativeApprovals, stageFilter, searchQuery])
+
+  async function handleAdvanceStage(approvalId) {
+    setBusyApprovalId(approvalId)
+    try {
+      const res = await authFetch(`/api/approvals/${approvalId}/approve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comment: 'Approved & advanced stage' }),
+      })
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}))
+        throw new Error(d.error || d.message || 'Could not approve stage')
+      }
+      await load()
+      window.dispatchEvent(new Event('ace-mywork-updated'))
+      window.dispatchEvent(new Event('ace-donetoday-updated'))
+    } catch (err) {
+      alert(err.message || 'Approve failed')
+    } finally {
+      setBusyApprovalId(null)
+    }
+  }
+
+  async function handleRejectStage(approvalId) {
+    const reason = window.prompt('Enter changes needed / rejection reason:')
+    if (!reason || !reason.trim()) return
+    setBusyApprovalId(approvalId)
+    try {
+      const res = await authFetch(`/api/approvals/${approvalId}/reject`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ comment: reason.trim() }),
+      })
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}))
+        throw new Error(d.error || d.message || 'Could not reject stage')
+      }
+      await load()
+      window.dispatchEvent(new Event('ace-mywork-updated'))
+    } catch (err) {
+      alert(err.message || 'Reject failed')
+    } finally {
+      setBusyApprovalId(null)
+    }
+  }
 
   const pendingCount = tasks.filter(t => ['new', 'in_progress', 'completed'].includes((t.status || '').toLowerCase())).length
   const approvedCount = tasks.filter(t => (t.status || '').toLowerCase() === 'approved').length
@@ -149,7 +231,7 @@ export default function Approvals({ collapsed }) {
             title="Ask Claude to audit approvals"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Claude AI</span>
+            <span>✦ Ask Ace AI</span>
           </button>
 
           <button
@@ -238,6 +320,147 @@ export default function Approvals({ collapsed }) {
           </div>
         </div>
       </section>
+
+      {/* 2b. PDF Page 10: 4-Step Creative Approval Pipeline Stepper */}
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
+          gap: 10,
+          marginBottom: 18,
+        }}
+      >
+        {[
+          { key: 'step_1_dept_manager', step: 'STEP 1', title: 'Department manager', sub: 'Manager review', color: '#6366f1' },
+          { key: 'step_2_sm_assistant', step: 'STEP 2', title: 'Social media assistant', sub: 'Brand & captions', color: '#8b5cf6' },
+          { key: 'step_3_final_check', step: 'STEP 3', title: 'Final check', sub: 'Send to client gate', color: '#f59e0b' },
+          { key: 'client_approval', step: 'CLIENT', title: 'Client approval', sub: 'Portal + WhatsApp', color: '#10b981' },
+          { key: 'rejected', step: 'RETURNED', title: 'Changes or rejected', sub: 'Back with employee', color: '#ef4444' },
+        ].map((st) => {
+          const active = stageFilter === st.key
+          return (
+            <button
+              key={st.key}
+              type="button"
+              onClick={() => setStageFilter(active ? 'all' : st.key)}
+              className="card"
+              style={{
+                textAlign: 'left',
+                padding: '12px 14px',
+                cursor: 'pointer',
+                borderColor: active ? st.color : 'var(--border)',
+                background: active ? 'rgba(79, 70, 229, 0.08)' : 'var(--card)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+              }}
+            >
+              <div>
+                <div style={{ fontSize: 10, fontWeight: 700, color: st.color }}>{st.step}</div>
+                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{st.title}</div>
+                <div style={{ fontSize: 11, color: 'var(--muted)' }}>{st.sub}</div>
+              </div>
+              <span style={{ fontSize: 18, fontWeight: 800, color: st.color }}>{stepCounts[st.key] || 0}</span>
+            </button>
+          )
+        })}
+      </div>
+
+      {/* Creative Approvals Queue (if any items in creative_approvals) */}
+      {filteredCreative.length > 0 && (
+        <div className="card" style={{ padding: 18, marginBottom: 20 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
+              Multi-Step Creative Approvals ({filteredCreative.length})
+            </h3>
+            {stageFilter !== 'all' && (
+              <button type="button" className="btn-dash-action" onClick={() => setStageFilter('all')}>
+                Show All Steps
+              </button>
+            )}
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {filteredCreative.map((a) => {
+              const stages = ['step_1_dept_manager', 'step_2_sm_assistant', 'step_3_final_check', 'client_approval']
+              const curIdx = stages.indexOf(a.current_stage)
+              const isDone = a.current_stage === 'approved'
+              const isRet = a.current_stage === 'rejected'
+              return (
+                <div
+                  key={a.id}
+                  style={{
+                    padding: 14,
+                    borderRadius: 10,
+                    background: 'var(--bg-elevated)',
+                    border: '1px solid var(--border)',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 12,
+                  }}
+                >
+                  <div style={{ flex: '1 1 320px' }}>
+                    <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700 }}>
+                      {a.client_name || 'Client'} • {a.assignee_name || 'Team'}
+                    </div>
+                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>
+                      {a.task_title || `Approval #${a.id}`}
+                    </div>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+                      {['Manager', 'SM assistant', 'Final check', 'Client'].map((lbl, idx) => {
+                        const passed = isDone || (curIdx > idx)
+                        const currentStep = !isDone && !isRet && curIdx === idx
+                        return (
+                          <span
+                            key={lbl}
+                            style={{
+                              padding: '3px 8px',
+                              borderRadius: 999,
+                              fontSize: 10,
+                              fontWeight: 700,
+                              background: passed
+                                ? 'rgba(16,185,129,0.14)'
+                                : currentStep
+                                ? 'rgba(79,70,229,0.16)'
+                                : 'var(--card)',
+                              color: passed ? '#10b981' : currentStep ? 'var(--accent)' : 'var(--muted)',
+                              border: '1px solid var(--border)',
+                            }}
+                          >
+                            {passed ? '✓ ' : ''}{lbl}
+                          </span>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  {!isDone && !isRet && (
+                    <div style={{ display: 'flex', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn-dash-action"
+                        disabled={busyApprovalId === a.id}
+                        onClick={() => handleRejectStage(a.id)}
+                        style={{ color: '#ef4444' }}
+                      >
+                        Reject
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dash-primary"
+                        disabled={busyApprovalId === a.id}
+                        onClick={() => handleAdvanceStage(a.id)}
+                      >
+                        {a.current_stage === 'step_3_final_check' ? 'Send to client' : 'Approve Step →'}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 3. Main Approvals Panel */}
       <section className="approvals-panel">

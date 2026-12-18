@@ -16,6 +16,18 @@ import Sidebar from './components/Sidebar'
 import ClientDashboard from './pages/ClientDashboard'
 import ClaudeAIAgent from './pages/ClaudeAIAgent'
 import MyWork from './pages/MyWork'
+import DoneToday from './pages/DoneToday'
+import Escalations from './pages/Escalations'
+import WhatsAppInbox from './pages/WhatsAppInbox'
+import Suggestions from './pages/Suggestions'
+import ClientLeadsCRM from './pages/ClientLeadsCRM'
+import FilesDrive from './pages/FilesDrive'
+import SalesPipeline from './pages/SalesPipeline'
+import CallsFollowups from './pages/CallsFollowups'
+import Proposals from './pages/Proposals'
+import SalesLeadsTeam from './pages/SalesLeadsTeam'
+import FounderPortal from './pages/FounderPortal'
+import HrAttendance from './pages/HrAttendance'
 import BuildApprovalTeamPage from './pages/BuildApprovalTeamPage'
 import DepartmentBoards from './pages/DepartmentBoards'
 import ClaudeCopilotDrawer from './components/ClaudeCopilotDrawer'
@@ -53,6 +65,18 @@ export default function App(){
           <Route path="/" element={<RequireAuth><Dashboard collapsed={collapsed} onToggle={() => setCollapsed(s => !s)} /></RequireAuth>} />
           <Route path="/claude" element={<RequireAuth><ClaudeAIAgent collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/my-work" element={<RequireAuth><MyWork collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/done-today" element={<RequireAuth><DoneToday collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/escalations" element={<RequireAuth><Escalations collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/whatsapp-inbox" element={<RequireAuth><WhatsAppInbox collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/suggestions" element={<RequireAuth><Suggestions collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/client-leads-crm" element={<RequireAuth><ClientLeadsCRM collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/files-drive" element={<RequireAuth><FilesDrive collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/sales-pipeline" element={<RequireAuth><SalesPipeline collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/calls-followups" element={<RequireAuth><CallsFollowups collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/proposals" element={<RequireAuth><Proposals collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/sales-leads-team" element={<RequireAuth><SalesLeadsTeam collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/founder-portal" element={<RequireAuth roles={["superadmin","founder"]}><FounderPortal collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/hr-attendance" element={<RequireAuth><HrAttendance collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/department-boards" element={<RequireAuth><DepartmentBoards collapsed={collapsed} /></RequireAuth>} />
           <Route path="/clients" element={<RequireAuth><Clients collapsed={collapsed} /></RequireAuth>} />
           <Route path="/clients/:id" element={<RequireAuth><ClientDashboard collapsed={collapsed} /></RequireAuth>} />

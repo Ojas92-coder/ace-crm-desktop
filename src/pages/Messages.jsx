@@ -26,6 +26,20 @@ import '../components/messages.css'
 import '../components/teams.css'
 import '../components/dashboard.css'
 
+function formatLastSeen(lastSeenAt) {
+  if (!lastSeenAt) return 'Offline'
+  const ts = new Date(lastSeenAt).getTime()
+  if (!ts || Number.isNaN(ts)) return 'Offline'
+  const diffMin = Math.floor((Date.now() - ts) / 60000)
+  if (diffMin < 5) return 'Online'
+  if (diffMin < 60) return `Last seen ${diffMin}m ago`
+  const diffHrs = Math.floor(diffMin / 60)
+  if (diffHrs < 24) return `Last seen ${diffHrs}h ago`
+  const diffDays = Math.floor(diffHrs / 24)
+  if (diffDays < 7) return `Last seen ${diffDays}d ago`
+  return `Last seen ${new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+}
+
 export default function Messages({ collapsed }) {
   const navigate = useNavigate()
   const [selected, setSelected] = useState(null)
@@ -53,6 +67,11 @@ export default function Messages({ collapsed }) {
   useEffect(() => {
     loadCounts()
     loadTeamsData()
+    const timer = setInterval(() => {
+      loadCounts()
+      loadTeamsData(true)
+    }, 5000)
+    return () => clearInterval(timer)
   }, [])
 
   async function loadCounts() {
@@ -77,14 +96,19 @@ export default function Messages({ collapsed }) {
         client: clientsArr.length || clientConvsArr.length,
         teams: statusData?.channelsCount || 4
       })
-      if (statusData) setTeamsStatus(statusData)
+      if (statusData) {
+        setTeamsStatus(statusData)
+        if (typeof statusData.unreadTotal === 'number') {
+          window.dispatchEvent(new CustomEvent('ace-chat-unread-updated', { detail: { unreadTotal: statusData.unreadTotal } }))
+        }
+      }
     } catch (e) {
       console.error('Error loading counts:', e)
     }
   }
 
-  async function loadTeamsData() {
-    setTeamsLoading(true)
+  async function loadTeamsData(silent = false) {
+    if (!silent) setTeamsLoading(true)
     try {
       const [chRes, empRes, statusRes] = await Promise.all([
         api.authFetch('/api/teams/channels'),
@@ -106,6 +130,9 @@ export default function Messages({ collapsed }) {
       if (statusRes.ok) {
         const s = await statusRes.json()
         setTeamsStatus(s)
+        if (typeof s?.unreadTotal === 'number') {
+          window.dispatchEvent(new CustomEvent('ace-chat-unread-updated', { detail: { unreadTotal: s.unreadTotal } }))
+        }
       }
 
       // If in Teams mode and no conversation selected yet, pick the first channel (#general)
@@ -152,6 +179,7 @@ export default function Messages({ collapsed }) {
 
   async function handleSelectEmployee(emp) {
     setSelectedEmployeeMeta(emp)
+    setTeamsEmployees(prev => prev.map(e => ((e.id || e._id) === (emp.id || emp._id) ? { ...e, unreadCount: 0 } : e)))
     try {
       const res = await api.authFetch('/api/teams/direct-chat', {
         method: 'POST',
@@ -166,6 +194,12 @@ export default function Messages({ collapsed }) {
       if (res.ok) {
         const conv = await res.json()
         setSelected(conv)
+        const cid = conv?._id || conv?.id
+        if (cid) {
+          api.authFetch(`/api/teams/conversations/${cid}/read`, { method: 'POST' })
+            .then(() => window.dispatchEvent(new Event('ace-chat-unread-updated')))
+            .catch(() => {})
+        }
       }
     } catch (err) {
       console.error('Error starting 1:1 Teams chat:', err)
@@ -384,7 +418,8 @@ export default function Messages({ collapsed }) {
                     filteredChannels.map(c => {
                       const isActive = selected?._id === c._id
                       const cleanTitle = String(c.title || 'Channel').replace(/^#+/, '').trim()
-                      const subtitle = c.lastMessage?.lastText || 'Team channel'
+                      const subtitle = c.latestMessage || c.lastMessage?.lastText || 'Team channel'
+                      const unread = Number(c.unreadCount || 0)
 
                       return (
                         <button
@@ -394,6 +429,12 @@ export default function Messages({ collapsed }) {
                           onClick={() => {
                             setSelected(c)
                             setSelectedEmployeeMeta(null)
+                            if (unread > 0) {
+                              setTeamsChannels(prev => prev.map(ch => (ch._id === c._id ? { ...ch, unreadCount: 0 } : ch)))
+                              api.authFetch(`/api/teams/conversations/${c._id}/read`, { method: 'POST' })
+                                .then(() => window.dispatchEvent(new Event('ace-chat-unread-updated')))
+                                .catch(() => {})
+                            }
                           }}
                         >
                           <div className="conv-item-avatar avatar-teams">
@@ -404,9 +445,29 @@ export default function Messages({ collapsed }) {
 
                           <div className="conv-item-info">
                             <div className="conv-item-topline">
-                              <span className="conv-title" title={cleanTitle}>{cleanTitle}</span>
+                              <span className="conv-title" title={cleanTitle} style={unread > 0 ? { fontWeight: 700 } : undefined}>{cleanTitle}</span>
+                              {unread > 0 && (
+                                <span
+                                  style={{
+                                    minWidth: 18,
+                                    height: 18,
+                                    padding: '0 6px',
+                                    borderRadius: 999,
+                                    background: '#ef4444',
+                                    color: '#ffffff',
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    marginLeft: 'auto',
+                                  }}
+                                >
+                                  {unread > 99 ? '99+' : unread}
+                                </span>
+                              )}
                             </div>
-                            <div className="conv-last" title={subtitle}>{subtitle}</div>
+                            <div className="conv-last" title={subtitle} style={unread > 0 ? { fontWeight: 600, color: 'var(--text)' } : undefined}>{subtitle}</div>
                           </div>
                         </button>
                       )
@@ -423,8 +484,10 @@ export default function Messages({ collapsed }) {
                     </div>
                   ) : (
                     filteredEmployees.map(emp => {
-                      const isActive = selected?.title === emp.fullName || selected?.title === emp.username
-                      const presenceClass = (emp.presence || 'Available').toLowerCase()
+                      const isActive = selected?.title === emp.fullName || selected?.title === emp.username || (emp.conversationId && selected?._id === emp.conversationId)
+                      const isOnline = Boolean(emp.isOnline || emp.presence === 'online')
+                      const statusLabel = emp.isClient ? 'Client' : (isOnline ? 'Online' : formatLastSeen(emp.lastSeenAt || emp.last_seen_at))
+                      const unread = Number(emp.unreadCount || 0)
 
                       return (
                         <button
@@ -437,26 +500,44 @@ export default function Messages({ collapsed }) {
                             <span style={{ fontSize: 11, fontWeight: 700 }}>
                               {(emp.fullName || emp.username).substring(0, 2).toUpperCase()}
                             </span>
-                            <span className={`presence-dot ${presenceClass}`} />
+                            {isOnline && <span className="presence-dot available" />}
                           </div>
 
                           <div className="conv-item-info">
                             <div className="conv-item-topline">
-                              <span className="conv-title">{emp.fullName || emp.username}</span>
-                              <span style={{
-                                fontSize: 10,
-                                fontWeight: 700,
-                                textTransform: 'uppercase',
-                                color: emp.isClient ? '#7c3aed' :
-                                       emp.presence === 'Available' ? 'var(--teams-presence-available)' :
-                                       emp.presence === 'InCall' ? 'var(--teams-presence-incall)' :
-                                       emp.presence === 'Busy' ? 'var(--teams-presence-busy)' : 'var(--muted)'
-                              }}>
-                                {emp.isClient ? 'CLIENT' : emp.presence}
-                              </span>
+                              <span className="conv-title" style={unread > 0 ? { fontWeight: 700 } : undefined}>{emp.fullName || emp.username}</span>
+                              {unread > 0 ? (
+                                <span
+                                  style={{
+                                    minWidth: 18,
+                                    height: 18,
+                                    padding: '0 6px',
+                                    borderRadius: 999,
+                                    background: '#ef4444',
+                                    color: '#ffffff',
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    marginLeft: 'auto',
+                                  }}
+                                >
+                                  {unread > 99 ? '99+' : unread}
+                                </span>
+                              ) : (
+                                <span style={{
+                                  fontSize: 10,
+                                  fontWeight: isOnline ? 700 : 500,
+                                  color: emp.isClient ? '#7c3aed' : (isOnline ? '#10b981' : 'var(--muted)'),
+                                  whiteSpace: 'nowrap',
+                                }}>
+                                  {statusLabel}
+                                </span>
+                              )}
                             </div>
-                            <div className="conv-last" title={emp.statusMessage}>
-                              {emp.department} • {emp.statusMessage}
+                            <div className="conv-last" title={emp.latestMessage || emp.statusMessage} style={unread > 0 ? { fontWeight: 600, color: 'var(--text)' } : undefined}>
+                              {emp.latestMessage || `${emp.department}${emp.statusMessage ? ` • ${emp.statusMessage}` : ''}`}
                             </div>
                           </div>
                         </button>
@@ -496,12 +577,24 @@ export default function Messages({ collapsed }) {
                     if (!clientSearch.trim()) return true
                     return String(cl.name || '').toLowerCase().includes(clientSearch.toLowerCase())
                   })
+                  .slice()
+                  .sort((a, b) => {
+                    const aid = a._id || a.id
+                    const bid = b._id || b.id
+                    const convA = clientConvs.find(cv => String(cv.client?._id || cv.client || cv.client_id || '') === String(aid) || String(cv.title || '').toLowerCase() === String(a.name || '').toLowerCase())
+                    const convB = clientConvs.find(cv => String(cv.client?._id || cv.client || cv.client_id || '') === String(bid) || String(cv.title || '').toLowerCase() === String(b.name || '').toLowerCase())
+                    const ta = (convA?.lastMessage?.lastAt || convA?.lastAt) ? new Date(convA?.lastMessage?.lastAt || convA?.lastAt).getTime() : 0
+                    const tb = (convB?.lastMessage?.lastAt || convB?.lastAt) ? new Date(convB?.lastMessage?.lastAt || convB?.lastAt).getTime() : 0
+                    if (tb !== ta) return tb - ta
+                    return String(a.name || '').localeCompare(String(b.name || ''))
+                  })
                   .map(cl => {
                     const cid = cl._id || cl.id
                     const existingConv = clientConvs.find(
                       cv => String(cv.client?._id || cv.client || cv.client_id || '') === String(cid) || String(cv.title || '').toLowerCase() === String(cl.name || '').toLowerCase()
                     )
                     const isActive = selected && (String(selected.client?._id || selected.client || selected.client_id || '') === String(cid) || selected._id === existingConv?._id)
+                    const unread = Number(existingConv?.unreadCount || 0)
                     return (
                       <button
                         key={cid}
@@ -511,6 +604,12 @@ export default function Messages({ collapsed }) {
                           if (existingConv) {
                             setSelected({ ...existingConv, type: 'client' })
                             setSelectedEmployeeMeta(null)
+                            if (unread > 0) {
+                              setClientConvs(prev => prev.map(cv => (cv._id === existingConv._id ? { ...cv, unreadCount: 0 } : cv)))
+                              api.authFetch(`/api/messages/conversations/${existingConv._id}/read`, { method: 'POST' })
+                                .then(() => window.dispatchEvent(new Event('ace-chat-unread-updated')))
+                                .catch(() => {})
+                            }
                             return
                           }
                           try {
@@ -542,9 +641,29 @@ export default function Messages({ collapsed }) {
                         </div>
                         <div className="conv-item-info">
                           <div className="conv-item-topline">
-                            <span className="conv-title" title={cl.name}>{cl.name}</span>
+                            <span className="conv-title" title={cl.name} style={unread > 0 ? { fontWeight: 700 } : undefined}>{cl.name}</span>
+                            {unread > 0 && (
+                              <span
+                                style={{
+                                  minWidth: 18,
+                                  height: 18,
+                                  padding: '0 6px',
+                                  borderRadius: 999,
+                                  background: '#ef4444',
+                                  color: '#ffffff',
+                                  fontSize: 10,
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  marginLeft: 'auto',
+                                }}
+                              >
+                                {unread > 99 ? '99+' : unread}
+                              </span>
+                            )}
                           </div>
-                          <div className="conv-last">
+                          <div className="conv-last" style={unread > 0 ? { fontWeight: 600, color: 'var(--text)' } : undefined}>
                             {existingConv?.lastMessage?.lastText || cl.industry || 'Client chat thread'}
                           </div>
                         </div>

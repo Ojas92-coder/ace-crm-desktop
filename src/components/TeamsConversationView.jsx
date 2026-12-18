@@ -107,6 +107,7 @@ export default function TeamsConversationView({
       if (res.ok) {
         const data = await res.json()
         if (mounted) setMessages(data)
+        window.dispatchEvent(new Event('ace-chat-unread-updated'))
       }
     } catch (err) {
       console.error('Error fetching messages:', err)
@@ -200,6 +201,8 @@ export default function TeamsConversationView({
       if (res.ok) {
         const newMsg = await res.json()
         setMessages((prev) => [...prev, newMsg])
+        if (onRefresh) onRefresh(true)
+        window.dispatchEvent(new Event('ace-chat-unread-updated'))
       }
     } catch (err) {
       console.error('Error sending message:', err)
@@ -261,8 +264,22 @@ export default function TeamsConversationView({
 
   const isDirect = conversation.teamsChatType === 'direct' || conversation.teams_chat_type === 'direct'
   const isGroup = conversation.isGroup || (Array.isArray(conversation.members) && conversation.members.length > 0 && !isDirect)
-  const presence = employeeMeta?.presence || 'Available'
-  const presenceClass = presence.toLowerCase()
+  const isOnline = Boolean(employeeMeta?.isOnline || employeeMeta?.presence === 'online')
+  const lastSeenRaw = employeeMeta?.lastSeenAt || employeeMeta?.last_seen_at
+  const lastSeenText = (() => {
+    if (isOnline) return 'Online'
+    if (!lastSeenRaw) return 'Offline'
+    const ts = new Date(lastSeenRaw).getTime()
+    if (!ts || Number.isNaN(ts)) return 'Offline'
+    const diffMin = Math.floor((Date.now() - ts) / 60000)
+    if (diffMin < 5) return 'Online'
+    if (diffMin < 60) return `Last seen ${diffMin}m ago`
+    const diffHrs = Math.floor(diffMin / 60)
+    if (diffHrs < 24) return `Last seen ${diffHrs}h ago`
+    const diffDays = Math.floor(diffHrs / 24)
+    if (diffDays < 7) return `Last seen ${diffDays}d ago`
+    return `Last seen ${new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`
+  })()
 
   function openMembersModal() {
     setGroupTitleDraft(conversation.title || '')
@@ -328,8 +345,8 @@ export default function TeamsConversationView({
                 {String(conversation.title || 'C').replace(/^#+/, '').trim().charAt(0).toUpperCase()}
               </span>
             )}
-            {isDirect && (
-              <span className={`presence-dot ${presenceClass}`} style={{ bottom: -2, right: -2 }} />
+            {isDirect && isOnline && (
+              <span className="presence-dot available" style={{ bottom: -2, right: -2 }} />
             )}
           </div>
           <div className="conv-header-meta">
@@ -341,7 +358,7 @@ export default function TeamsConversationView({
             </div>
             <p>
               {isDirect
-                ? `${employeeMeta?.department || 'Team'} • Direct Message`
+                ? `${employeeMeta?.department || 'Team'} • ${lastSeenText}`
                 : isGroup
                 ? 'Private multi-member group chat'
                 : 'Internal Ace OS team channel'}
