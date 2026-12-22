@@ -1,11 +1,74 @@
 import React, { useEffect, useState } from 'react';
-import { ShieldCheck, CheckCircle2, RefreshCw, Users, Building2 } from 'lucide-react';
+import { ShieldCheck, CheckCircle2, RefreshCw, Users, Building2, Layers, ArrowLeft } from 'lucide-react';
 import api from '../utils/api';
 import '../components/dashboard.css';
 
-export default function BuildApprovalTeamPage({ collapsed }) {
+const CORE_DEPARTMENTS = [
+  { key: 'ad_run', label: 'Ad run', match: /ad[\s_-]*run/i, bg: '#fff7ed', color: '#c2410c', border: '#fed7aa' },
+  { key: 'video', label: 'Video', match: /video/i, bg: '#f5f3ff', color: '#6d28d9', border: '#ddd6fe' },
+  { key: 'graphics', label: 'Graphics', match: /graphic/i, bg: '#fdf2f8', color: '#be185d', border: '#fbcfe8' },
+  { key: 'social_media', label: 'Social media', match: /social/i, bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
+  { key: 'website', label: 'Website', match: /web|it[\s_&-]*tech/i, bg: '#ecfdf5', color: '#15803d', border: '#bbf7d0' },
+];
+
+function mapCoreDepartments(rawList = []) {
+  return CORE_DEPARTMENTS.map((spec) => {
+    const found = rawList.find(
+      (d) => spec.match.test(String(d.name || '')) || spec.match.test(String(d.slug || ''))
+    );
+    return found ? { ...found, displayName: spec.label, tone: spec } : null;
+  }).filter(Boolean);
+}
+
+const APPROVAL_STAGES = [
+  {
+    key: 'step_1_dept_manager',
+    stepLabel: 'STEP 1',
+    title: 'Manager',
+    desc: 'First review for department quality',
+    bg: 'rgba(234, 88, 12, 0.08)',
+    border: 'rgba(234, 88, 12, 0.28)',
+    accent: '#c2410c',
+  },
+  {
+    key: 'step_2_sm_assistant',
+    stepLabel: 'STEP 2',
+    title: 'SM assistant',
+    desc: 'Brand fit, captions & calendar check',
+    bg: 'rgba(37, 99, 235, 0.08)',
+    border: 'rgba(37, 99, 235, 0.28)',
+    accent: '#1d4ed8',
+  },
+  {
+    key: 'step_3_final_check',
+    stepLabel: 'STEP 3',
+    title: 'Final check',
+    desc: 'Final check & send to client',
+    bg: 'rgba(124, 58, 237, 0.08)',
+    border: 'rgba(124, 58, 237, 0.28)',
+    accent: '#6d28d9',
+  },
+  {
+    key: 'client_approval',
+    stepLabel: 'STEP 4',
+    title: 'Client',
+    desc: 'Client portal & sign-off owner',
+    bg: 'rgba(22, 163, 74, 0.08)',
+    border: 'rgba(22, 163, 74, 0.28)',
+    accent: '#15803d',
+  },
+];
+
+const EMPTY_STAGES = {
+  step_1_dept_manager: [],
+  step_2_sm_assistant: [],
+  step_3_final_check: [],
+  client_approval: [],
+};
+
+export default function BuildApprovalTeamPage({ collapsed, onBack }) {
   const [departments, setDepartments] = useState([]);
-  const [heads, setHeads] = useState([]);
+  const [members, setMembers] = useState([]);
   const [routeMap, setRouteMap] = useState({});
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -22,12 +85,24 @@ export default function BuildApprovalTeamPage({ collapsed }) {
         throw new Error(d.error || d.message || 'Failed to load approval team settings');
       }
       const data = await res.json();
-      setDepartments(Array.isArray(data.departments) ? data.departments : []);
-      setHeads(Array.isArray(data.departmentHeads) ? data.departmentHeads : []);
+      const rawDepts = Array.isArray(data.departments) ? data.departments : [];
+      setDepartments(mapCoreDepartments(rawDepts));
+      setMembers(Array.isArray(data.departmentHeads) ? data.departmentHeads : []);
       const map = {};
       (data.routes || []).forEach((r) => {
         const key = r.departmentId || r.departmentName;
-        if (key) map[key] = Array.isArray(r.approverHeadIds) ? r.approverHeadIds.map(Number) : [];
+        if (!key) return;
+        const s = r.stages && typeof r.stages === 'object' ? r.stages : {};
+        map[key] = {
+          step_1_dept_manager: Array.isArray(s.step_1_dept_manager)
+            ? s.step_1_dept_manager.map(Number)
+            : Array.isArray(r.approverHeadIds)
+            ? r.approverHeadIds.map(Number)
+            : [],
+          step_2_sm_assistant: Array.isArray(s.step_2_sm_assistant) ? s.step_2_sm_assistant.map(Number) : [],
+          step_3_final_check: Array.isArray(s.step_3_final_check) ? s.step_3_final_check.map(Number) : [],
+          client_approval: Array.isArray(s.client_approval) ? s.client_approval.map(Number) : [],
+        };
       });
       setRouteMap(map);
     } catch (err) {
@@ -41,13 +116,33 @@ export default function BuildApprovalTeamPage({ collapsed }) {
     load();
   }, []);
 
-  function toggleApprover(deptId, headId) {
+  function addStageApprover(deptId, stageKey, userId) {
+    const uid = Number(userId);
+    if (!uid) return;
     setRouteMap((prev) => {
-      const curr = prev[deptId] || [];
-      const exists = curr.includes(headId);
+      const currDept = prev[deptId] || { ...EMPTY_STAGES };
+      const currList = currDept[stageKey] || [];
+      if (currList.includes(uid)) return prev;
       return {
         ...prev,
-        [deptId]: exists ? curr.filter((id) => id !== headId) : [...curr, headId],
+        [deptId]: {
+          ...currDept,
+          [stageKey]: [...currList, uid],
+        },
+      };
+    });
+  }
+
+  function removeStageApprover(deptId, stageKey, userId) {
+    const uid = Number(userId);
+    setRouteMap((prev) => {
+      const currDept = prev[deptId] || { ...EMPTY_STAGES };
+      return {
+        ...prev,
+        [deptId]: {
+          ...currDept,
+          [stageKey]: (currDept[stageKey] || []).filter((id) => id !== uid),
+        },
       };
     });
   }
@@ -57,11 +152,15 @@ export default function BuildApprovalTeamPage({ collapsed }) {
     setError('');
     setMessage('');
     try {
-      const routes = departments.map((dept) => ({
-        departmentId: dept.id,
-        departmentName: dept.name,
-        approverHeadIds: routeMap[dept.id] || [],
-      }));
+      const routes = departments.map((dept) => {
+        const stages = routeMap[dept.id] || { ...EMPTY_STAGES };
+        return {
+          departmentId: dept.id,
+          departmentName: dept.name,
+          stages,
+          approverHeadIds: stages.step_1_dept_manager || [],
+        };
+      });
       const res = await api.authFetch('/api/integrations/approval-team', {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
@@ -69,7 +168,8 @@ export default function BuildApprovalTeamPage({ collapsed }) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error || data.message || 'Failed to save approval team');
-      setMessage('Task Approval Team routing saved.');
+      setMessage('4-Stage Task Approval Team saved & synced with Creative Approvals and Department Boards.');
+      window.dispatchEvent(new Event('ace-approval-team-updated'));
     } catch (err) {
       setError(err.message || 'Failed to save approval team');
     } finally {
@@ -77,18 +177,34 @@ export default function BuildApprovalTeamPage({ collapsed }) {
     }
   }
 
-  const configuredCount = departments.filter((d) => (routeMap[d.id] || []).length > 0).length;
+  const configuredCount = departments.filter((d) => {
+    const s = routeMap[d.id];
+    if (!s) return false;
+    return Object.values(s).some((arr) => Array.isArray(arr) && arr.length > 0);
+  }).length;
 
   return (
     <div className={`dashboard-container ${collapsed ? 'collapsed-main' : ''}`} style={{ padding: '24px 28px 48px' }}>
       <header className="page-header-v2">
         <div className="page-header-left">
           <div className="page-title-row">
+            {onBack && (
+              <button
+                type="button"
+                className="btn-dash-action"
+                onClick={onBack}
+                style={{ padding: '6px 10px', marginRight: 6 }}
+                title="Back to Settings"
+              >
+                <ArrowLeft size={15} />
+                <span>Back</span>
+              </button>
+            )}
             <h1>Build Task Approval Team</h1>
             <span className="page-count-badge">SUPER ADMIN</span>
           </div>
           <p className="page-subtitle">
-            Configure which Department Head(s) receive completed tasks from each department for approval checkup
+            Configure the 4-stage approval pipeline (Manager → SM assistant → Final check → Client) for each department. Changes sync directly with Creative Approvals.
           </p>
         </div>
 
@@ -99,7 +215,7 @@ export default function BuildApprovalTeamPage({ collapsed }) {
           </button>
           <button type="button" className="btn-dash-primary" onClick={handleSave} disabled={saving || loading}>
             <CheckCircle2 size={15} />
-            <span>{saving ? 'Saving...' : 'Save Approval Team'}</span>
+            <span>{saving ? 'Saving...' : 'Save 4-Stage Team'}</span>
           </button>
         </div>
       </header>
@@ -115,7 +231,7 @@ export default function BuildApprovalTeamPage({ collapsed }) {
               <span className="kpi-number">{departments.length}</span>
               <span className="kpi-sub-badge badge-active">Active Units</span>
             </div>
-            <span className="kpi-footer-note">Total departments in workspace</span>
+            <span className="kpi-footer-note">Departments with 4-stage pipelines</span>
           </div>
         </div>
 
@@ -124,26 +240,40 @@ export default function BuildApprovalTeamPage({ collapsed }) {
             <ShieldCheck size={22} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Configured Routes</span>
+            <span className="kpi-label">Configured Pipelines</span>
             <div className="kpi-number-row">
               <span className="kpi-number">{configuredCount}</span>
-              <span className="kpi-sub-badge badge-emerald">Custom Rules</span>
+              <span className="kpi-sub-badge badge-emerald">Synced Live</span>
             </div>
-            <span className="kpi-footer-note">Departments with assigned approvers</span>
+            <span className="kpi-footer-note">Synced with Creative Approvals</span>
           </div>
         </div>
 
         <div className="kpi-card card-purple">
           <div className="kpi-icon-wrap icon-purple">
+            <Layers size={22} />
+          </div>
+          <div className="kpi-content">
+            <span className="kpi-label">Approval Stages</span>
+            <div className="kpi-number-row">
+              <span className="kpi-number">4</span>
+              <span className="kpi-sub-badge badge-purple">Multi-Gate</span>
+            </div>
+            <span className="kpi-footer-note">Manager · SM assistant · Final · Client</span>
+          </div>
+        </div>
+
+        <div className="kpi-card card-amber">
+          <div className="kpi-icon-wrap icon-amber">
             <Users size={22} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Available Approvers</span>
+            <span className="kpi-label">Team Members</span>
             <div className="kpi-number-row">
-              <span className="kpi-number">{heads.length}</span>
-              <span className="kpi-sub-badge badge-purple">Heads & Admins</span>
+              <span className="kpi-number">{members.length}</span>
+              <span className="kpi-sub-badge badge-warning">Eligible</span>
             </div>
-            <span className="kpi-footer-note">Department heads eligible to approve</span>
+            <span className="kpi-footer-note">Available for stage assignment</span>
           </div>
         </div>
       </section>
@@ -159,95 +289,169 @@ export default function BuildApprovalTeamPage({ collapsed }) {
         </div>
       )}
 
-      <div
-        style={{
-          background: 'var(--card)',
-          border: '1px solid var(--border)',
-          borderRadius: 16,
-          padding: 22,
-          boxShadow: 'var(--shadow-sm)',
-        }}
-      >
-        {loading ? (
-          <div className="dash-loading-card" style={{ padding: '48px 20px', textAlign: 'center' }}>
-            <div className="dash-spinner" style={{ margin: '0 auto 12px' }} />
-            <p>Loading departments and department heads...</p>
-          </div>
-        ) : departments.length === 0 ? (
+      {loading ? (
+        <div className="dash-loading-card" style={{ padding: '48px 20px', textAlign: 'center' }}>
+          <div className="dash-spinner" style={{ margin: '0 auto 12px' }} />
+          <p>Loading departments and team members...</p>
+        </div>
+      ) : departments.length === 0 ? (
+        <div style={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: 16, padding: 24 }}>
           <p style={{ fontSize: 13, color: 'var(--muted)', margin: 0 }}>
             No departments found yet. Create departments in Employee & clients first.
           </p>
-        ) : (
-          <div style={{ display: 'grid', gap: 12 }}>
-            {departments.map((dept) => {
-              const selectedIds = routeMap[dept.id] || [];
-              return (
-                <div
-                  key={dept.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 16,
-                    flexWrap: 'wrap',
-                    padding: '14px 16px',
-                    borderRadius: 12,
-                    border: '1px solid var(--border)',
-                    background: 'var(--card-2)',
-                  }}
-                >
-                  <div style={{ minWidth: 200 }}>
-                    <strong style={{ fontSize: 14, fontWeight: 600, color: 'var(--text)', display: 'block' }}>
-                      {dept.name}
-                    </strong>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gap: 16 }}>
+          {departments.map((dept) => {
+            const deptStages = routeMap[dept.id] || EMPTY_STAGES;
+            return (
+              <div
+                key={dept.id}
+                style={{
+                  background: 'var(--card)',
+                  border: '1px solid var(--border)',
+                  borderRadius: 16,
+                  padding: '18px 20px',
+                  boxShadow: 'var(--shadow-sm)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <span
+                      style={{
+                        padding: '5px 12px',
+                        borderRadius: 9,
+                        background: dept.tone?.bg || '#f3f4f6',
+                        color: dept.tone?.color || '#111827',
+                        border: `1.5px solid ${dept.tone?.border || '#e5e7eb'}`,
+                        fontSize: 13.5,
+                        fontWeight: 700,
+                      }}
+                    >
+                      {dept.displayName || dept.name}
+                    </span>
                     <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      {selectedIds.length
-                        ? `${selectedIds.length} approver${selectedIds.length > 1 ? 's' : ''} assigned`
-                        : 'Default: Department reporting head, Admin, Super Admin & Task creator'}
+                      Assign who reviews at each stage when {dept.displayName || dept.name} submits deliverables
                     </span>
                   </div>
-
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', flex: 1, justifyContent: 'flex-end' }}>
-                    {heads.length === 0 ? (
-                      <span style={{ fontSize: 12, color: 'var(--muted)' }}>No Department Heads created yet</span>
-                    ) : (
-                      heads.map((head) => {
-                        const checked = selectedIds.includes(head.id);
-                        return (
-                          <button
-                            key={head.id}
-                            type="button"
-                            onClick={() => toggleApprover(dept.id, head.id)}
-                            style={{
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 6,
-                              padding: '7px 12px',
-                              borderRadius: 999,
-                              fontSize: 12.5,
-                              fontWeight: 500,
-                              cursor: 'pointer',
-                              border: checked ? '1px solid var(--accent)' : '1px solid var(--border)',
-                              background: checked ? 'var(--accent-light)' : 'var(--panel)',
-                              color: checked ? 'var(--accent)' : 'var(--text-dim)',
-                            }}
-                          >
-                            <span>{checked ? '✓' : '+'}</span>
-                            <span>{head.name}</span>
-                            {head.department && (
-                              <span style={{ fontSize: 11, opacity: 0.75 }}>({head.department})</span>
-                            )}
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
                 </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
+
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
+                    gap: 12,
+                  }}
+                >
+                  {APPROVAL_STAGES.map((stage) => {
+                    const selectedIds = deptStages[stage.key] || [];
+                    const selectedUsers = selectedIds
+                      .map((id) => members.find((m) => Number(m.id) === Number(id)))
+                      .filter(Boolean);
+                    const availableUsers = members.filter((m) => !selectedIds.includes(Number(m.id)));
+
+                    return (
+                      <div
+                        key={stage.key}
+                        style={{
+                          background: stage.bg,
+                          border: `1px solid ${stage.border}`,
+                          borderRadius: 12,
+                          padding: 12,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 8,
+                        }}
+                      >
+                        <div>
+                          <div style={{ fontSize: 10.5, fontWeight: 750, color: stage.accent, letterSpacing: '0.05em' }}>
+                            {stage.stepLabel}
+                          </div>
+                          <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--text)' }}>
+                            {stage.title}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{stage.desc}</div>
+                        </div>
+
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, minHeight: 28 }}>
+                          {selectedUsers.length === 0 ? (
+                            <span style={{ fontSize: 11.5, color: 'var(--muted)', fontStyle: 'italic' }}>
+                              Default / Admin
+                            </span>
+                          ) : (
+                            selectedUsers.map((u) => (
+                              <span
+                                key={u.id}
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                  padding: '3px 8px',
+                                  borderRadius: 999,
+                                  background: 'var(--card)',
+                                  border: `1px solid ${stage.border}`,
+                                  fontSize: 11.5,
+                                  fontWeight: 600,
+                                  color: 'var(--text)',
+                                }}
+                              >
+                                <span>{u.name}</span>
+                                <button
+                                  type="button"
+                                  onClick={() => removeStageApprover(dept.id, stage.key, u.id)}
+                                  style={{
+                                    border: 'none',
+                                    background: 'transparent',
+                                    color: '#dc2626',
+                                    cursor: 'pointer',
+                                    padding: 0,
+                                    fontSize: 13,
+                                    lineHeight: 1,
+                                    fontWeight: 700,
+                                  }}
+                                  title="Remove"
+                                >
+                                  ×
+                                </button>
+                              </span>
+                            ))
+                          )}
+                        </div>
+
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value) {
+                              addStageApprover(dept.id, stage.key, e.target.value);
+                            }
+                          }}
+                          style={{
+                            width: '100%',
+                            padding: '6px 9px',
+                            borderRadius: 8,
+                            border: '1px solid var(--border)',
+                            background: 'var(--card)',
+                            color: 'var(--text)',
+                            fontSize: 12,
+                            cursor: 'pointer',
+                          }}
+                        >
+                          <option value="">+ Add {stage.title} approver...</option>
+                          {availableUsers.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.name} {u.department ? `(${u.department})` : ''}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
     </div>
   );
 }

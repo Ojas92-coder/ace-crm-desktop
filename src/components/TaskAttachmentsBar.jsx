@@ -484,15 +484,17 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                     controls
                     autoPlay
                     playsInline
+                    preload="metadata"
                     controlsList="nodownload"
-                    onLoadedMetadata={(e) => {
-                      const v = e.currentTarget
-                      if (v.videoWidth === 0 && activeMedia.driveId && qualityMode !== 'adaptive') {
-                        setQualityMode('adaptive')
-                      }
-                    }}
-                    onError={() => {
-                      if (activeMedia.driveId && qualityMode !== 'adaptive') {
+                    onError={(e) => {
+                      const err = e.currentTarget?.error
+                      // Only fall back to Drive adaptive preview if the browser cannot decode the media at all
+                      if (
+                        err &&
+                        (err.code === 3 || err.code === 4) &&
+                        activeMedia.driveId &&
+                        qualityMode !== 'adaptive'
+                      ) {
                         setQualityMode('adaptive')
                       }
                     }}

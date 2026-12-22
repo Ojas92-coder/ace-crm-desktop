@@ -1,9 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { RefreshCw, Film, Image as ImageIcon } from 'lucide-react'
+import { RefreshCw, Film, Image as ImageIcon, EyeOff, Eye, ShieldCheck, X } from 'lucide-react'
 import { authFetch } from '../utils/api'
 import auth from '../utils/auth'
 import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
 import './creative-approvals.css'
+
+const CORE_DEPT_PILLS = [
+  { key: 'ad_run', label: 'Ad run', match: /ad[\s_-]*run|paid[\s_-]*media/i, tone: 'tone-orange' },
+  { key: 'video', label: 'Video', match: /video/i, tone: 'tone-purple' },
+  { key: 'graphics', label: 'Graphics', match: /graphic/i, tone: 'tone-pink' },
+  { key: 'social_media', label: 'Social media', match: /social/i, tone: 'tone-blue' },
+  { key: 'website', label: 'Website', match: /web|it[\s_&-]*tech/i, tone: 'tone-green' },
+]
 
 const VIEW_ROLES = [
   { id: 'all', label: 'All stages', stage: 'all' },
@@ -50,9 +58,15 @@ function getStageMeta(stage) {
 export default function Approvals({ collapsed }) {
   const currentUser = auth.getUser()
   const [approvals, setApprovals] = useState([])
+  const [approvalRoutes, setApprovalRoutes] = useState([])
+  const [userMap, setUserMap] = useState({})
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
+  const isTopRole = ['superadmin', 'founder'].includes(String(currentUser?.role || '').toLowerCase())
   const [stageFilter, setStageFilter] = useState('all')
+  const [deptFilter, setDeptFilter] = useState('all')
+  const [hideOtherDepts, setHideOtherDepts] = useState(() => !isTopRole)
+  const [confirmTargetMode, setConfirmTargetMode] = useState(null) // 'all' | 'hide' | null
   const [viewAs, setViewAs] = useState('all')
   const [noteDrafts, setNoteDrafts] = useState({})
   const [busyId, setBusyId] = useState(null)
@@ -70,6 +84,8 @@ export default function Approvals({ collapsed }) {
         ? data
         : []
       setApprovals(list)
+      setApprovalRoutes(Array.isArray(data?.approvalRoutes) ? data.approvalRoutes : [])
+      setUserMap(data?.userMap && typeof data.userMap === 'object' ? data.userMap : {})
     } catch (err) {
       console.error('Approvals load error:', err)
     } finally {
@@ -80,38 +96,82 @@ export default function Approvals({ collapsed }) {
 
   useEffect(() => {
     loadApprovals()
+    const onTeamUpdated = () => loadApprovals(true)
+    window.addEventListener('ace-approval-team-updated', onTeamUpdated)
     const timer = setInterval(() => loadApprovals(true), 15000)
-    return () => clearInterval(timer)
+    return () => {
+      window.removeEventListener('ace-approval-team-updated', onTeamUpdated)
+      clearInterval(timer)
+    }
   }, [])
 
-  const counts = useMemo(() => {
-    const map = {
-      step_1_dept_manager: 0,
-      step_2_sm_assistant: 0,
-      step_3_final_check: 0,
-      client_approval: 0,
-      returned: 0,
+  function getStageIdsForItem(item, stageKey) {
+    const route =
+      approvalRoutes.find(
+        (r) => item.department_id && r.departmentId && Number(r.departmentId) === Number(item.department_id)
+      ) ||
+      approvalRoutes.find(
+        (r) =>
+          item.department_name &&
+          r.departmentName &&
+          String(r.departmentName).trim().toLowerCase() === String(item.department_name).trim().toLowerCase()
+      )
+    return route?.stages?.[stageKey] || (stageKey === 'step_1_dept_manager' ? route?.approverHeadIds : null) || []
+  }
+
+  function getStageNamesForItem(item, stageKey) {
+    return getStageIdsForItem(item, stageKey).map((id) => userMap[id]?.name).filter(Boolean)
+  }
+
+  function canUserActOnItem(item) {
+    const role = String(currentUser?.role || '').toLowerCase()
+    if (role === 'superadmin' || role === 'founder') {
+      return item.current_stage && !['approved', 'returned', 'rejected'].includes(item.current_stage)
     }
-    for (const a of approvals) {
-      const st = a.current_stage || 'step_1_dept_manager'
-      if (st === 'approved') continue
-      if (st === 'rejected' || st === 'returned') {
-        map.returned += 1
-      } else if (map[st] !== undefined) {
-        map[st] += 1
+    const stageKey = item.current_stage
+    if (!stageKey || stageKey === 'approved' || stageKey === 'returned' || stageKey === 'rejected') {
+      return false
+    }
+    const assignedIds = getStageIdsForItem(item, stageKey).map(Number).filter(Boolean)
+    if (assignedIds.length > 0) {
+      return assignedIds.includes(Number(currentUser?.id))
+    }
+    return role === 'admin'
+  }
+
+  function getStageSummaryDesc(stageKey, fallback) {
+    const names = new Set()
+    for (const r of approvalRoutes) {
+      const ids = r?.stages?.[stageKey] || (stageKey === 'step_1_dept_manager' ? r?.approverHeadIds : null) || []
+      for (const id of ids) {
+        if (userMap[id]?.name) names.add(userMap[id].name)
       }
     }
-    return map
-  }, [approvals])
+    return names.size > 0 ? Array.from(names).join(' · ') : fallback
+  }
 
-  const filteredApprovals = useMemo(() => {
+  function normalizeDeptKey(name = '') {
+    const spec = CORE_DEPT_PILLS.find((d) => d.match.test(String(name || '')))
+    return spec ? spec.key : String(name || '').trim().toLowerCase()
+  }
+
+  const resolvedUserDept = String(userMap[currentUser?.id]?.department || currentUser?.department || '').trim()
+
+  const deptScopedApprovals = useMemo(() => {
+    const userDeptKey =
+      resolvedUserDept && !/management|operations|super\s*admin|admin/i.test(resolvedUserDept)
+        ? normalizeDeptKey(resolvedUserDept)
+        : ''
+
     return approvals.filter((a) => {
-      const st = a.current_stage || 'step_1_dept_manager'
-      if (st === 'approved' && stageFilter !== 'client_approval') return false
-      if (stageFilter === 'returned') {
-        if (st !== 'returned' && st !== 'rejected') return false
-      } else if (stageFilter !== 'all' && st !== stageFilter) {
-        return false
+      if (deptFilter !== 'all') {
+        const spec = CORE_DEPT_PILLS.find((d) => d.key === deptFilter)
+        if (spec && !spec.match.test(String(a.department_name || ''))) return false
+      } else if (hideOtherDepts) {
+        if (userDeptKey) {
+          const itemDeptKey = normalizeDeptKey(a.department_name || '')
+          if (itemDeptKey !== userDeptKey) return false
+        }
       }
       if (viewAs === 'anuj' && !String(a.department_name || '').toLowerCase().includes('video')) {
         return false
@@ -121,7 +181,40 @@ export default function Approvals({ collapsed }) {
       }
       return true
     })
-  }, [approvals, stageFilter, viewAs])
+  }, [approvals, deptFilter, hideOtherDepts, viewAs, resolvedUserDept])
+
+  const counts = useMemo(() => {
+    const map = {
+      step_1_dept_manager: 0,
+      step_2_sm_assistant: 0,
+      step_3_final_check: 0,
+      client_approval: 0,
+      returned: 0,
+    }
+    for (const a of deptScopedApprovals) {
+      const st = a.current_stage || 'step_1_dept_manager'
+      if (st === 'approved') continue
+      if (st === 'rejected' || st === 'returned') {
+        map.returned += 1
+      } else if (map[st] !== undefined) {
+        map[st] += 1
+      }
+    }
+    return map
+  }, [deptScopedApprovals])
+
+  const filteredApprovals = useMemo(() => {
+    return deptScopedApprovals.filter((a) => {
+      const st = a.current_stage || 'step_1_dept_manager'
+      if (st === 'approved' && stageFilter !== 'client_approval') return false
+      if (stageFilter === 'returned') {
+        if (st !== 'returned' && st !== 'rejected') return false
+      } else if (stageFilter !== 'all' && st !== stageFilter) {
+        return false
+      }
+      return true
+    })
+  }, [deptScopedApprovals, stageFilter])
 
   async function handleApprove(item) {
     setBusyId(item.id)
@@ -140,6 +233,7 @@ export default function Approvals({ collapsed }) {
       await loadApprovals(true)
       window.dispatchEvent(new Event('ace-mywork-updated'))
       window.dispatchEvent(new Event('ace-donetoday-updated'))
+      window.dispatchEvent(new Event('ace-approvals-updated'))
     } catch (err) {
       alert(err.message || 'Approve failed')
     } finally {
@@ -167,6 +261,7 @@ export default function Approvals({ collapsed }) {
       setNoteDrafts((prev) => ({ ...prev, [item.id]: '' }))
       await loadApprovals(true)
       window.dispatchEvent(new Event('ace-mywork-updated'))
+      window.dispatchEvent(new Event('ace-approvals-updated'))
     } catch (err) {
       alert(err.message || 'Reject failed')
     } finally {
@@ -242,20 +337,74 @@ export default function Approvals({ collapsed }) {
             Every creative passes three internal checks before it reaches the client
           </p>
         </div>
-        <button
-          type="button"
-          className="ca-role-pill"
-          style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-          onClick={() => {
-            setRefreshing(true)
-            loadApprovals(true)
-          }}
-          disabled={refreshing}
-        >
-          <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
-          <span>Refresh</span>
-        </button>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={`ca-smart-vis-btn ${hideOtherDepts ? 'is-hidden-mode' : 'is-all-mode'}`}
+            onClick={() => setConfirmTargetMode(hideOtherDepts ? 'all' : 'hide')}
+            title={
+              hideOtherDepts
+                ? 'Showing only your department. Click to switch to all departments.'
+                : 'Showing all departments. Click to hide other departments.'
+            }
+          >
+            <span className="ca-vis-icon">
+              {hideOtherDepts ? <EyeOff size={14} /> : <Eye size={14} />}
+            </span>
+            <span className="ca-vis-text">
+              {hideOtherDepts ? 'Other depts: Hidden' : 'Showing all depts'}
+            </span>
+            <span className="ca-vis-tag">{hideOtherDepts ? 'MY DEPT' : 'ALL'}</span>
+          </button>
+
+          <button
+            type="button"
+            className="ca-role-pill"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            onClick={() => {
+              setRefreshing(true)
+              loadApprovals(true)
+            }}
+            disabled={refreshing}
+          >
+            <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
+            <span>Refresh</span>
+          </button>
+        </div>
       </header>
+
+      {/* 5 Core Department Pills */}
+      <div className="ca-dept-pills">
+        {CORE_DEPT_PILLS.map((dept) => {
+          const count = approvals.filter(
+            (a) => a.current_stage !== 'approved' && dept.match.test(String(a.department_name || ''))
+          ).length
+          const isActive = deptFilter === dept.key
+          const role = String(currentUser?.role || '').toLowerCase()
+          const isTop = role === 'superadmin' || role === 'founder'
+          const isOwnDept =
+            !resolvedUserDept ||
+            /management|operations|super\s*admin|admin/i.test(resolvedUserDept) ||
+            dept.match.test(resolvedUserDept)
+          const isDisabled = hideOtherDepts && !isTop && !isOwnDept
+
+          return (
+            <button
+              key={dept.key}
+              type="button"
+              disabled={isDisabled}
+              className={`ca-dept-pill ${dept.tone} ${isActive ? 'is-active' : ''} ${isDisabled ? 'is-disabled' : ''}`}
+              onClick={() => {
+                if (!isDisabled) setDeptFilter((prev) => (prev === dept.key ? 'all' : dept.key))
+              }}
+              title={isDisabled ? 'Disabled while Other depts: Hidden is active' : `Filter ${dept.label}`}
+            >
+              <span>{dept.label}</span>
+              <span className="ca-dept-count">{count}</span>
+            </button>
+          )
+        })}
+      </div>
 
       {/* Viewing as row */}
       <div className="ca-viewing-row">
@@ -285,7 +434,7 @@ export default function Approvals({ collapsed }) {
           >
             <div className="ca-step-eyebrow">STEP 1</div>
             <div className="ca-step-title">Department manager</div>
-            <div className="ca-step-desc">Anuj (Video) · Shivam (Graphics)</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_1_dept_manager', 'Anuj (Video) · Shivam (Graphics)')}</div>
             <div className="ca-step-count">{counts.step_1_dept_manager}</div>
           </button>
 
@@ -296,7 +445,7 @@ export default function Approvals({ collapsed }) {
           >
             <div className="ca-step-eyebrow">STEP 2</div>
             <div className="ca-step-title">Social media assistant</div>
-            <div className="ca-step-desc">Deepanshi</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_2_sm_assistant', 'Deepanshi')}</div>
             <div className="ca-step-count">{counts.step_2_sm_assistant}</div>
           </button>
 
@@ -307,7 +456,7 @@ export default function Approvals({ collapsed }) {
           >
             <div className="ca-step-eyebrow">STEP 3</div>
             <div className="ca-step-title">Final check</div>
-            <div className="ca-step-desc">Pritam sends · Pritam and Twinkle can reject</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_3_final_check', 'Pritam sends · Twinkle can reject')}</div>
             <div className="ca-step-count">{counts.step_3_final_check}</div>
           </button>
 
@@ -318,7 +467,7 @@ export default function Approvals({ collapsed }) {
           >
             <div className="ca-step-eyebrow">CLIENT</div>
             <div className="ca-step-title">Client approval</div>
-            <div className="ca-step-desc">In the client portal + WhatsApp link</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('client_approval', 'In the client portal + WhatsApp link')}</div>
             <div className="ca-step-count">{counts.client_approval}</div>
           </button>
 
@@ -335,8 +484,17 @@ export default function Approvals({ collapsed }) {
         </div>
 
         <div className="ca-rules-row">
-          <span className="ca-rule-chip purple">Only Pritam can send a creative to the client</span>
-          <span className="ca-rule-chip red">Pritam and Twinkle can reject a creative at any stage</span>
+          <span className="ca-rule-chip purple">
+            Only{' '}
+            {getStageSummaryDesc(
+              'step_3_final_check',
+              getStageSummaryDesc('client_approval', 'configured Final check / Client approvers')
+            )}{' '}
+            can send a creative to the client
+          </span>
+          <span className="ca-rule-chip red">
+            {getStageSummaryDesc('client_approval', 'Configured Client approvers')} deal with client approvals · assigned reviewers can reject at their stage
+          </span>
           <span className="ca-rule-chip gray">
             Changes or rejection → back to the employee, review restarts at step 1
           </span>
@@ -425,7 +583,12 @@ export default function Approvals({ collapsed }) {
 
                     {/* 4-Stage Progress Bar */}
                     <div className="ca-progress-grid">
-                      {['Manager', 'SM assistant', 'Final check', 'Client'].map((label, idx) => {
+                      {[
+                        { key: 'step_1_dept_manager', label: 'Manager' },
+                        { key: 'step_2_sm_assistant', label: 'SM assistant' },
+                        { key: 'step_3_final_check', label: 'Final check' },
+                        { key: 'client_approval', label: 'Client' },
+                      ].map((stageObj, idx) => {
                         let barCls = ''
                         let lblCls = ''
                         if (item.current_stage === 'returned' || item.current_stage === 'rejected') {
@@ -436,32 +599,45 @@ export default function Approvals({ collapsed }) {
                           barCls = 'is-active'
                           lblCls = 'is-active'
                         }
+                        const names = getStageNamesForItem(item, stageObj.key)
                         return (
-                          <div key={label} className="ca-prog-step">
+                          <div key={stageObj.key} className="ca-prog-step">
                             <div className={`ca-prog-bar ${barCls}`} />
-                            <span className={`ca-prog-label ${lblCls}`}>{label}</span>
+                            <span className={`ca-prog-label ${lblCls}`}>
+                              {stageObj.label}
+                              {names.length > 0 ? ` (${names.join(', ')})` : ''}
+                            </span>
                           </div>
                         )
                       })}
                     </div>
 
                     <div className="ca-file-line">
-                      <span>File:</span>
-                      <button
-                        type="button"
-                        className="ca-file-link"
-                        onClick={() => setPreviewItem(isPreviewOpen ? null : item.id)}
-                      >
-                        {item.latest_file_name || 'View attached file'}
-                      </button>
-                      <span>
-                        ·{' '}
-                        {item.last_actor_name
-                          ? `${item.last_action === 'approved' ? 'Approved' : 'Updated'} by ${
-                              item.last_actor_name
-                            } · ${formatRelativeOrTime(item.last_stage_changed_at)}`
-                          : `Uploaded ${formatRelativeOrTime(item.latest_uploaded_at || item.last_stage_changed_at)}`}
-                      </span>
+                      {item.latest_file_name || briefAtts.length > 0 ? (
+                        <>
+                          <span>File:</span>
+                          <button
+                            type="button"
+                            className="ca-file-link"
+                            onClick={() => setPreviewItem(isPreviewOpen ? null : item.id)}
+                          >
+                            {item.latest_file_name || 'View attached file'}
+                          </button>
+                          <span>
+                            ·{' '}
+                            {item.last_actor_name
+                              ? `${item.last_action === 'approved' ? 'Approved' : 'Updated'} by ${
+                                  item.last_actor_name
+                                } · ${formatRelativeOrTime(item.last_stage_changed_at)}`
+                              : `Uploaded ${formatRelativeOrTime(item.latest_uploaded_at || item.last_stage_changed_at)}`}
+                          </span>
+                        </>
+                      ) : (
+                        <span>
+                          Response submitted by {item.last_actor_name || item.assignee_name || 'Team'} ·{' '}
+                          {formatRelativeOrTime(item.last_stage_changed_at)}
+                        </span>
+                      )}
                     </div>
 
                     {(item.completion_remark || item.last_comment) && (
@@ -537,7 +713,33 @@ export default function Approvals({ collapsed }) {
                       </div>
                     )}
 
-                    {item.current_stage === 'client_approval' ? (
+                    {item.current_stage === 'returned' || item.current_stage === 'rejected' ? (
+                      <div style={{ fontSize: 12, fontWeight: 650, color: '#dc2626' }}>
+                        Returned to {item.assignee_name || 'employee'} for changes · waiting for re-upload
+                      </div>
+                    ) : !canUserActOnItem(item) ? (
+                      <div
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: 'var(--muted)',
+                          background: 'var(--bg-subtle, #f8fafc)',
+                          border: '1px solid var(--border, #e5e7eb)',
+                          borderRadius: 8,
+                          padding: '7px 11px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <span>
+                          Read-only · Approval access assigned to:{' '}
+                          <strong style={{ color: 'var(--text)' }}>
+                            {getStageNamesForItem(item, item.current_stage).join(', ') || 'Configured Admin / Manager'}
+                          </strong>
+                        </span>
+                      </div>
+                    ) : item.current_stage === 'client_approval' ? (
                       <div
                         style={{
                           display: 'flex',
@@ -559,10 +761,6 @@ export default function Approvals({ collapsed }) {
                         >
                           Mark client approved
                         </button>
-                      </div>
-                    ) : item.current_stage === 'returned' || item.current_stage === 'rejected' ? (
-                      <div style={{ fontSize: 12, fontWeight: 650, color: '#dc2626' }}>
-                        Returned to {item.assignee_name || 'employee'} for changes · waiting for re-upload
                       </div>
                     ) : (
                       <div className="ca-action-row">
@@ -607,16 +805,16 @@ export default function Approvals({ collapsed }) {
           <div className="ca-who-card">
             <h3>Who can do what</h3>
             <p>
-              <strong>Department manager</strong> — approve or request changes for their own team's work
+              <strong>Department manager ({getStageSummaryDesc('step_1_dept_manager', 'Not assigned')})</strong> — approve or request changes for their own team's work
             </p>
             <p>
-              <strong>Social media assistant</strong> — second review for brand fit, captions and calendar; approve or request changes
+              <strong>Social media assistant ({getStageSummaryDesc('step_2_sm_assistant', 'Not assigned')})</strong> — second review for brand fit, captions and calendar; approve or request changes
             </p>
             <p>
-              <strong>Pritam</strong> — final check; the only person who can send to the client; can reject
+              <strong>Final check ({getStageSummaryDesc('step_3_final_check', 'Not assigned')})</strong> — final check; sends approved creatives to the client
             </p>
             <p>
-              <strong>Twinkle</strong> — can reject at any stage; cannot send to the client
+              <strong>Client access ({getStageSummaryDesc('client_approval', 'Not assigned')})</strong> — deals with client portal &amp; marks client approval
             </p>
           </div>
 
@@ -628,6 +826,115 @@ export default function Approvals({ collapsed }) {
           </div>
         </aside>
       </div>
+
+      {/* Smart Two-Way Confirmation Modal for Department Visibility Toggle */}
+      {confirmTargetMode && (
+        <div
+          className="ca-confirm-overlay"
+          onClick={() => setConfirmTargetMode(null)}
+        >
+          <div
+            className="ca-confirm-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="ca-confirm-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  className="ca-confirm-icon"
+                  style={{
+                    background: confirmTargetMode === 'all' ? '#eff6ff' : '#f3f4f6',
+                    color: confirmTargetMode === 'all' ? '#2563eb' : '#111827',
+                  }}
+                >
+                  {confirmTargetMode === 'all' ? <Eye size={18} /> : <EyeOff size={18} />}
+                </div>
+                <div>
+                  <h3>
+                    {confirmTargetMode === 'all'
+                      ? 'Switch to All Departments?'
+                      : 'Hide Other Departments?'}
+                  </h3>
+                  <p>
+                    {confirmTargetMode === 'all'
+                      ? 'MY DEPT → ALL DEPTS'
+                      : 'ALL DEPTS → MY DEPT ONLY'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="ca-confirm-close"
+                onClick={() => setConfirmTargetMode(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="ca-confirm-body">
+              {confirmTargetMode === 'all' ? (
+                <>
+                  <div className="ca-confirm-point">
+                    <ShieldCheck size={15} color="#2563eb" />
+                    <span>
+                      <strong>All 5 Departments Visible:</strong> Approvals from Ad run, Video, Graphics, Social media, and Website will be shown.
+                    </span>
+                  </div>
+                  <div className="ca-confirm-point">
+                    <ShieldCheck size={15} color="#16a34a" />
+                    <span>
+                      <strong>Read-Only Protection:</strong> Stages where you are not assigned in Settings stay strictly read-only.
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="ca-confirm-point">
+                    <ShieldCheck size={15} color="#111827" />
+                    <span>
+                      <strong>Focused Department View:</strong> Only{' '}
+                      <strong>{resolvedUserDept || 'your department'}</strong> approvals will be shown.
+                    </span>
+                  </div>
+                  <div className="ca-confirm-point">
+                    <ShieldCheck size={15} color="#dc2626" />
+                    <span>
+                      <strong>Other Departments Disabled:</strong> Other department pills and counts will be hidden &amp; disabled to keep your queue clean.
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="ca-confirm-actions">
+              <button
+                type="button"
+                className="ca-role-pill"
+                onClick={() => setConfirmTargetMode(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="ca-btn-approve"
+                style={{
+                  background: confirmTargetMode === 'all' ? '#2563eb' : '#111827',
+                }}
+                onClick={() => {
+                  if (confirmTargetMode === 'all') {
+                    setHideOtherDepts(false)
+                  } else {
+                    setHideOtherDepts(true)
+                    setDeptFilter('all')
+                  }
+                  setConfirmTargetMode(null)
+                }}
+              >
+                {confirmTargetMode === 'all' ? 'Confirm · Show All Depts' : 'Confirm · Hide Other Depts'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

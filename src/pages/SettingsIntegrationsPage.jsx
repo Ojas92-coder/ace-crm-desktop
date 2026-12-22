@@ -102,7 +102,110 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   }, [pageMode]);
 
   if (pageMode === 'settings') {
-    return <BuildApprovalTeamPage collapsed={collapsed} />;
+    if (activeSection === 'approval-team') {
+      return <BuildApprovalTeamPage collapsed={collapsed} onBack={() => setActiveSection('home')} />;
+    }
+
+    return (
+      <div className={`dashboard-container ${collapsed ? 'collapsed-main' : ''}`} style={{ padding: '24px 28px 48px' }}>
+        <header className="page-header-v2">
+          <div className="page-header-left">
+            <div className="page-title-row">
+              <h1>Settings</h1>
+              <span className="page-count-badge">SUPER ADMIN</span>
+            </div>
+            <p className="page-subtitle">
+              Manage workspace approval workflows, department routing, and system preferences
+            </p>
+          </div>
+        </header>
+
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))',
+            gap: 16,
+            marginTop: 18,
+          }}
+        >
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setActiveSection('approval-team')}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') setActiveSection('approval-team');
+            }}
+            style={{
+              background: 'var(--card)',
+              border: '1px solid var(--border)',
+              borderRadius: 16,
+              padding: 20,
+              cursor: 'pointer',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 14,
+              boxShadow: 'var(--shadow-sm)',
+              transition: 'border-color 0.15s ease, transform 0.15s ease',
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 12,
+                    background: 'rgba(99, 102, 241, 0.12)',
+                    color: '#6366f1',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <ShieldCheck size={22} />
+                </div>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    background: 'rgba(16, 185, 129, 0.12)',
+                    color: '#10b981',
+                  }}
+                >
+                  4-Stage Pipeline
+                </span>
+              </div>
+
+              <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
+                Build Task Approval Team
+              </h3>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                Configure Manager, SM assistant, Final check, and Client approval owners for Ad run, Video, Graphics, Social media &amp; Website.
+              </p>
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+              <span
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  fontSize: 13,
+                  fontWeight: 700,
+                  color: '#6366f1',
+                }}
+              >
+                <span>Open</span>
+                <ChevronRight size={15} />
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   async function loadAll() {

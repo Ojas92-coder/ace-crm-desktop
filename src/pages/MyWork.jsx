@@ -264,6 +264,7 @@ export default function MyWork({ collapsed }) {
     if (!res.ok) {
       throw new Error(data.error || data.message || 'Failed to attach upload to task')
     }
+    window.dispatchEvent(new Event('ace-approvals-updated'))
     return data
   }
 
@@ -368,10 +369,6 @@ export default function MyWork({ collapsed }) {
     )
     const manualLink = driveLinkInput.trim()
 
-    if (!activeUploadJob && !finishedUploadJob && !manualLink) {
-      setUploadFeedback('Error: Please select/drop a file or paste a Google Drive link first.')
-      return
-    }
     if (!note) {
       setUploadFeedback('Error: Please describe what you updated or changed in this task.')
       return
@@ -393,10 +390,11 @@ export default function MyWork({ collapsed }) {
       return
     }
 
-    const url = finishedUploadJob?.driveUrl || manualLink
+    const url = finishedUploadJob?.driveUrl || manualLink || null
     const fileId = finishedUploadJob?.driveFileId || null
-    const fileName =
-      finishedUploadJob?.fileName || `${selectedTask.title || 'Work'} (Deliverable)`
+    const fileName = url
+      ? finishedUploadJob?.fileName || `${selectedTask.title || 'Work'} (Deliverable)`
+      : null
 
     setBusyId(tid)
     setUploadFeedback('')
@@ -895,8 +893,8 @@ export default function MyWork({ collapsed }) {
                 <div className="mw-dropzone-icon">
                   <Upload size={22} />
                 </div>
-                <p className="mw-dropzone-title">Drag your edited video, image or PDF here</p>
-                <p className="mw-dropzone-hint">Up to 2 GB · or paste a Drive link</p>
+                <p className="mw-dropzone-title">Drag your edited video, image or PDF here (optional)</p>
+                <p className="mw-dropzone-hint">Up to 2 GB · or paste a Drive link · or send text response below</p>
 
                 <div className="mw-dropzone-actions">
                   <button
@@ -991,11 +989,12 @@ export default function MyWork({ collapsed }) {
                   const isUploadingNow = submissionQueue.some(
                     (j) => j.taskId === tid && !j.queuedSubmit && j.status === 'uploading'
                   )
+                  const hasNote = Boolean((changeNotes[tid] || '').trim())
                   return (
                     <button
                       type="submit"
                       className="mw-btn-submit-approval"
-                      disabled={busyId === tid || (!hasJob && !driveLinkInput.trim())}
+                      disabled={busyId === tid || (!hasJob && !driveLinkInput.trim() && !hasNote)}
                     >
                       <CheckCircle2 size={15} />
                       <span>
