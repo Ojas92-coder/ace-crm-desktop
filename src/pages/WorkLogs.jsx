@@ -892,7 +892,7 @@ export default function WorkLogs({ collapsed }) {
             <span className="ops-nav-badge">8 Active</span>
           </button>
 
-          <button type="button" onClick={() => navigate('/claude')} className="ops-nav-pill claude-pill">
+          <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))} className="ops-nav-pill claude-pill">
             <Sparkles size={14} color="#f59e0b" />
             <span>Ask Ace AI Copilot</span>
           </button>
@@ -2099,7 +2099,7 @@ export default function WorkLogs({ collapsed }) {
               <button
                 type="button"
                 className="btn-dash-primary"
-                onClick={() => navigate('/claude')}
+                onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
               >
                 <span>Open Ask Ace AI →</span>
               </button>

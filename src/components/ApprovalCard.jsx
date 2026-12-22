@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import { authFetch } from '../utils/api'
 import auth from '../utils/auth'
+import TaskAttachmentsBar from './TaskAttachmentsBar'
 import '../pages/approvals.css'
 
 function formatDate(d) {
@@ -134,6 +135,9 @@ export default function ApprovalCard({ task, onUpdated }) {
   function renderDeliverableThumb(a, idx) {
     const url = String(a.url || '').trim()
     if (!url) return null
+    if (a.driveFileId || a.mimetype === 'link/drive' || /drive\.google\.com/i.test(url)) {
+      return null
+    }
     const lower = url.toLowerCase()
     const isImage = lower.match(/\.(png|jpe?g|gif|webp|svg)(\?|$)/)
     const isVideo = lower.match(/\.(mp4|webm|ogg)(\?|$)/)
@@ -256,6 +260,9 @@ export default function ApprovalCard({ task, onUpdated }) {
             </div>
             <div className="approval-media-grid">
               {attachments.map((a, idx) => renderDeliverableThumb(a, idx))}
+            </div>
+            <div style={{ marginTop: 10 }}>
+              <TaskAttachmentsBar attachments={attachments} />
             </div>
           </div>
         )}

@@ -40,7 +40,7 @@ export default function Users({ collapsed }) {
           <button
             type="button"
             className="btn-dash-action"
-            onClick={() => navigate('/claude')}
+            onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
             title="Ask Ace AI about team workforce"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />

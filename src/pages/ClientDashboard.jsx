@@ -373,7 +373,7 @@ export default function ClientDashboard({ collapsed }) {
           <button
             type="button"
             className="btn-dash-action"
-            onClick={() => navigate('/claude')}
+            onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
             title="Ask Ace AI to audit this client"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
@@ -682,7 +682,7 @@ export default function ClientDashboard({ collapsed }) {
                   <button
                     type="button"
                     className="btn-dash-action"
-                    onClick={() => navigate('/claude')}
+                    onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
                     title="Audit Google Ads with Ace AI"
                   >
                     <Sparkles size={12} color="#f59e0b" />
@@ -787,7 +787,7 @@ export default function ClientDashboard({ collapsed }) {
                   <button
                     type="button"
                     className="btn-dash-action"
-                    onClick={() => navigate('/claude')}
+                    onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
                     title="Audit Meta Ads with Ace AI"
                   >
                     <Sparkles size={12} color="#f59e0b" />

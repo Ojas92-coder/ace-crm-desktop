@@ -78,14 +78,18 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   const [driveEmail, setDriveEmail] = useState('');
   const [drivePrivateKey, setDrivePrivateKey] = useState('');
   const [driveJson, setDriveJson] = useState('');
-  const [driveMode, setDriveMode] = useState('manual');
+  const [driveAppsScriptUrl, setDriveAppsScriptUrl] = useState('');
+  const [driveMode, setDriveMode] = useState('apps_script');
   const [savingDrive, setSavingDrive] = useState(false);
   const [testingDrive, setTestingDrive] = useState(false);
 
-  // Gemini AI (Ask Ace AI), WhatsApp Business, and Teams Bridge states
+  // Gemini AI & Anthropic Claude AI (Ace AI), WhatsApp Business states
   const [geminiStatus, setGeminiStatus] = useState(null);
   const [geminiKey, setGeminiKey] = useState('');
   const [savingGemini, setSavingGemini] = useState(false);
+  const [claudeKey, setClaudeKey] = useState('');
+  const [claudeModel, setClaudeModel] = useState('claude-3-5-sonnet-latest');
+  const [savingClaude, setSavingClaude] = useState(false);
 
   const [waConfig, setWaConfig] = useState({ configured: false, webhookUrl: '', verifyToken: '', phoneNumberId: '', hasAccessToken: false });
   const [waVerifyToken, setWaVerifyToken] = useState('');
@@ -113,7 +117,11 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
         api.authFetch('/api/claude/status'),
         api.authFetch('/api/integrations/whatsapp-config'),
       ]);
-      if (gemRes.ok) setGeminiStatus(await gemRes.json());
+      if (gemRes.ok) {
+        const g = await gemRes.json();
+        setGeminiStatus(g);
+        if (g?.providers?.claude?.model) setClaudeModel(g.providers.claude.model);
+      }
       if (waRes.ok) {
         const w = await waRes.json();
         setWaConfig(w);
@@ -139,6 +147,8 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
         setDriveStatus(dr);
         setDriveRootFolderId(dr.rootFolderId || '');
         setDriveEmail(dr.serviceAccountEmail || '');
+        setDriveAppsScriptUrl(dr.appsScriptUrl || '');
+        if (dr.appsScriptUrl) setDriveMode('apps_script');
       }
     } catch (err) {
       setError(
@@ -307,7 +317,9 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
     setMessage('');
     try {
       const payload =
-        driveMode === 'json'
+        driveMode === 'apps_script'
+          ? { appsScriptUrl: driveAppsScriptUrl }
+          : driveMode === 'json'
           ? { rootFolderId: driveRootFolderId, serviceAccountJson: driveJson }
           : {
               rootFolderId: driveRootFolderId,
@@ -391,7 +403,9 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                 : activeSection === 'drive'
                 ? 'Google Drive Integration'
                 : activeSection === 'gemini'
-                ? 'Google Gemini AI (Ask Ace AI)'
+                ? 'Google Gemini AI (Ace AI)'
+                : activeSection === 'anthropic'
+                ? 'Anthropic Claude AI (Ace AI)'
                 : activeSection === 'whatsapp'
                 ? 'WhatsApp Business Integration'
                 : 'Integrations Hub'}
@@ -411,7 +425,9 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
               : activeSection === 'drive'
               ? 'Configure Google Drive Service Account for fast video/audio streaming links and client folders'
               : activeSection === 'gemini'
-              ? 'Connect your Google Gemini API key to power Ask Ace AI across the CRM'
+              ? 'Connect your Google Gemini API key to power Ace AI across the CRM'
+              : activeSection === 'anthropic'
+              ? 'Connect your Anthropic Claude API key to enable Claude models in Ace AI'
               : activeSection === 'whatsapp'
               ? 'Configure Meta WhatsApp Business Cloud API webhook & credentials for WhatsApp Inbox'
               : 'Connect & manage Gemini AI, Push Notifications, Google Drive, WhatsApp Business & Database Sync'}
@@ -619,27 +635,47 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                 badge: driveStatus?.configured ? `Configured (${driveStatus.source})` : 'Virtual Mode',
                 badgeOk: Boolean(driveStatus?.configured),
                 storedApi: driveStatus?.configured
-                  ? `Folder: ${driveStatus.rootFolderId || 'Root'}${driveStatus.serviceAccountEmail ? ` • ${driveStatus.serviceAccountEmail}` : ''}`
+                  ? driveStatus.appsScriptUrl
+                    ? `Apps Script 5GB Bridge: ${driveStatus.appsScriptUrl.slice(0, 46)}...`
+                    : `Folder: ${driveStatus.rootFolderId || 'Root'}${driveStatus.serviceAccountEmail ? ` • ${driveStatus.serviceAccountEmail}` : ''}`
                   : null,
-                desc: 'Root Folder ID, Service Account credentials, client folder sync & fast video/media streaming uploads.',
-                meta: 'Service Account • Media Streaming',
+                desc: 'Apps Script 5GB Resumable Drive Bridge or Service Account for fast video streaming uploads.',
+                meta: 'Up to 5 GB Chunked Upload • Google Sheet Log',
                 icon: FolderOpen,
                 iconBg: 'var(--success-bg)',
                 iconColor: 'var(--success-text)',
               },
               {
                 key: 'gemini',
-                title: 'Google Gemini AI (Ask Ace AI)',
-                badge: geminiStatus?.configured ? `Connected (${geminiStatus.model || 'Gemini'})` : 'Local Fallback',
-                badgeOk: Boolean(geminiStatus?.configured),
-                storedApi: geminiStatus?.configured && geminiStatus?.maskedKey
-                  ? `API Key: ${geminiStatus.maskedKey}`
+                title: 'Google Gemini AI (Ace AI)',
+                badge: geminiStatus?.providers?.gemini?.configured
+                  ? `Connected (${geminiStatus?.providers?.gemini?.model || 'gemini-2.5-flash'})`
+                  : 'Local Fallback',
+                badgeOk: Boolean(geminiStatus?.providers?.gemini?.configured),
+                storedApi: geminiStatus?.providers?.gemini?.configured && geminiStatus?.providers?.gemini?.maskedKey
+                  ? `API Key: ${geminiStatus.providers.gemini.maskedKey}`
                   : null,
-                desc: 'Connect your Google Gemini API key (AIza...) to power Ask Ace AI across the CRM.',
-                meta: `Model: ${geminiStatus?.model || 'gemini-2.5-flash'}`,
+                desc: 'Connect your Google Gemini API key (AIza...) to power Gemini models in Ace AI.',
+                meta: 'Models: Gemini 2.5 Flash • Gemini 2.5 Pro',
                 icon: Sparkles,
                 iconBg: 'rgba(139, 92, 246, 0.14)',
                 iconColor: '#8b5cf6',
+              },
+              {
+                key: 'anthropic',
+                title: 'Anthropic Claude AI (Ace AI)',
+                badge: geminiStatus?.providers?.claude?.configured
+                  ? `Connected (${geminiStatus?.providers?.claude?.model || 'Claude 3.5'})`
+                  : 'Not Configured',
+                badgeOk: Boolean(geminiStatus?.providers?.claude?.configured),
+                storedApi: geminiStatus?.providers?.claude?.configured && geminiStatus?.providers?.claude?.maskedKey
+                  ? `API Key: ${geminiStatus.providers.claude.maskedKey}`
+                  : null,
+                desc: 'Connect Anthropic Claude API key (sk-ant-...) to unlock Claude models inside Ace AI model selector.',
+                meta: 'Models: Claude 3.5 Sonnet • Claude 3.5 Haiku',
+                icon: KeyRound,
+                iconBg: 'rgba(245, 158, 11, 0.14)',
+                iconColor: '#f59e0b',
               },
               {
                 key: 'whatsapp',
@@ -827,7 +863,8 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                 if (!res.ok) throw new Error(d.error || 'Failed to save Gemini key');
                 setGeminiStatus(d);
                 setGeminiKey('');
-                setMessage('Google Gemini API Key saved and activated for Ask Ace AI!');
+                window.dispatchEvent(new CustomEvent('ace-ai:status-refresh'));
+                setMessage('Google Gemini API Key saved and activated for Ace AI!');
               } catch (err) {
                 setError(err.message);
               } finally {
@@ -848,6 +885,93 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
               <button type="submit" className="btn-primary" disabled={savingGemini}>
                 {savingGemini ? 'Saving...' : 'Save Gemini API Key'}
               </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SUBPAGE: ANTHROPIC CLAUDE AI */}
+      {activeSection === 'anthropic' && (
+        <div className="card" style={{ padding: 22, maxWidth: 640 }}>
+          <h3 style={{ marginTop: 0, fontSize: 16, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
+            <KeyRound size={17} style={{ color: '#f59e0b' }} /> Anthropic Claude API Key (Ace AI)
+          </h3>
+          <p style={{ fontSize: 13, color: 'var(--muted)' }}>
+            Active key: <code>{geminiStatus?.providers?.claude?.maskedKey || 'Not Configured'}</code> • Default Model:{' '}
+            <code>{geminiStatus?.providers?.claude?.model || 'claude-3-5-sonnet-latest'}</code>
+          </p>
+          <p style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 0 }}>
+            Once configured, Claude models will automatically appear in the Ace AI model selector alongside Gemini.
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!claudeKey.trim()) return;
+              setSavingClaude(true);
+              setError('');
+              setMessage('');
+              try {
+                const res = await api.authFetch('/api/claude/anthropic-key', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ apiKey: claudeKey.trim(), model: claudeModel }),
+                });
+                const d = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(d.error || 'Failed to save Claude key');
+                setGeminiStatus(d);
+                setClaudeKey('');
+                window.dispatchEvent(new CustomEvent('ace-ai:status-refresh'));
+                setMessage('Anthropic Claude API Key saved! Claude models are now available in Ace AI.');
+              } catch (err) {
+                setError(err.message);
+              } finally {
+                setSavingClaude(false);
+              }
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
+          >
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Anthropic API Key</label>
+              <input
+                type="password"
+                required
+                placeholder="Paste Anthropic API Key (sk-ant-...)"
+                value={claudeKey}
+                onChange={(e) => setClaudeKey(e.target.value)}
+                style={inputStyle}
+              />
+            </div>
+            <div>
+              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>Default Claude Model</label>
+              <select value={claudeModel} onChange={(e) => setClaudeModel(e.target.value)} style={inputStyle}>
+                <option value="claude-3-5-sonnet-latest">Claude 3.5 Sonnet</option>
+                <option value="claude-3-5-haiku-latest">Claude 3.5 Haiku</option>
+              </select>
+            </div>
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
+              <button type="submit" className="btn-primary" disabled={savingClaude}>
+                {savingClaude ? 'Saving...' : 'Save Claude API Key'}
+              </button>
+              {geminiStatus?.providers?.claude?.configured && (
+                <button
+                  type="button"
+                  className="btn-dash-action"
+                  style={{ color: '#ef4444' }}
+                  onClick={async () => {
+                    if (!window.confirm('Remove Anthropic Claude API key?')) return;
+                    const res = await api.authFetch('/api/claude/anthropic-key', { method: 'DELETE' });
+                    const d = await res.json().catch(() => ({}));
+                    if (res.ok) {
+                      setGeminiStatus(d);
+                      window.dispatchEvent(new CustomEvent('ace-ai:status-refresh'));
+                      setMessage('Anthropic Claude API key removed.');
+                    }
+                  }}
+                >
+                  <Trash2 size={14} />
+                  <span>Remove Key</span>
+                </button>
+              )}
             </div>
           </form>
         </div>
@@ -1586,13 +1710,20 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
           </span>
         </div>
 
-        <div style={{ display: 'flex', gap: 8, marginBottom: 14 }}>
+        <div style={{ display: 'flex', gap: 8, marginBottom: 14, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className={driveMode === 'apps_script' ? 'btn-dash-primary' : 'btn-dash-action'}
+            onClick={() => setDriveMode('apps_script')}
+          >
+            Apps Script (5 GB Personal Drive)
+          </button>
           <button
             type="button"
             className={driveMode === 'manual' ? 'btn-dash-primary' : 'btn-dash-action'}
             onClick={() => setDriveMode('manual')}
           >
-            Manual Fields
+            Service Account Fields
           </button>
           <button
             type="button"
@@ -1604,18 +1735,35 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
         </div>
 
         <form onSubmit={handleSaveDrive} style={{ display: 'grid', gap: 12 }}>
-          <label style={fieldLabelStyle}>
-            <span>Google Drive Root Folder ID *</span>
-            <input
-              style={inputStyle}
-              value={driveRootFolderId}
-              onChange={(e) => setDriveRootFolderId(e.target.value)}
-              placeholder="e.g. 1A2B3C4D5E6F7G8H9I0J (from Drive folder URL)"
-              required
-            />
-          </label>
+          {driveMode !== 'apps_script' && (
+            <label style={fieldLabelStyle}>
+              <span>Google Drive Root Folder ID *</span>
+              <input
+                style={inputStyle}
+                value={driveRootFolderId}
+                onChange={(e) => setDriveRootFolderId(e.target.value)}
+                placeholder="e.g. 1rakKHO0R59VGR25IcYaim_arNk8Uj19j"
+                required
+              />
+            </label>
+          )}
 
-          {driveMode === 'json' ? (
+          {driveMode === 'apps_script' ? (
+            <label style={fieldLabelStyle}>
+              <span>Google Apps Script Web App URL (/exec) *</span>
+              <input
+                type="url"
+                required
+                style={inputStyle}
+                value={driveAppsScriptUrl}
+                onChange={(e) => setDriveAppsScriptUrl(e.target.value)}
+                placeholder="https://script.google.com/macros/s/AKfycb.../exec"
+              />
+              <span style={{ fontSize: 11.5, color: 'var(--muted)', fontWeight: 400 }}>
+                Bypasses 50 MB limit using 8 MB resumable chunks (supports up to 5 GB+ videos &amp; logs links in Google Sheet).
+              </span>
+            </label>
+          ) : driveMode === 'json' ? (
             <label style={fieldLabelStyle}>
               <span>Service Account JSON (Google Cloud → IAM → Service Accounts → Keys)</span>
               <textarea

@@ -25,7 +25,7 @@ export default function ClaudeAIAgent({ collapsed }) {
   const [messages, setMessages] = useState([
     {
       role: 'assistant',
-      content: 'Hi! I am Ask Ace AI (powered by Google Gemini). Ask me anything about your clients, tasks, approvals, or daily operations.',
+      content: 'Hi! I am Ask Ace AI. Ask me anything about your clients, tasks, approvals, or daily operations.',
       timestamp: 'Ready',
     },
   ])
@@ -137,7 +137,7 @@ export default function ClaudeAIAgent({ collapsed }) {
                 color: status?.configured ? 'var(--success)' : 'var(--warning)',
               }}
             >
-              {status?.configured ? 'Gemini Connected' : 'Local Mode'}
+              {status?.configured ? 'Ace AI Online' : 'Ace AI Ready'}
             </span>
           </div>
           <p className="page-subtitle">Your clean AI assistant for tasks, clients, approvals &amp; daily briefings</p>
@@ -154,9 +154,6 @@ export default function ClaudeAIAgent({ collapsed }) {
             }
           >
             <Trash2 size={14} /> <span>New Chat</span>
-          </button>
-          <button type="button" className="btn-primary" onClick={() => setShowKeyModal(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <KeyRound size={14} /> <span>{status?.configured ? 'Gemini Key ✓' : 'Connect Gemini'}</span>
           </button>
         </div>
       </header>

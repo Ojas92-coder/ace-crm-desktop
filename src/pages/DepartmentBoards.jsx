@@ -3,6 +3,7 @@ import { Plus, RefreshCw, GripVertical, AlertTriangle } from 'lucide-react';
 import { authFetch } from '../utils/api';
 import auth from '../utils/auth';
 import TaskCreate from '../components/TaskCreate';
+import TaskAttachmentsBar from '../components/TaskAttachmentsBar';
 import '../components/dashboard.css';
 import './department-boards.css';
 
@@ -349,6 +350,8 @@ export default function DepartmentBoards({ collapsed }) {
                         </div>
 
                         <span className="kanban-type-chip">{task.type || task.task_type || 'Task'}</span>
+
+                        <TaskAttachmentsBar attachments={task.attachments || task.attachments_json} compact />
 
                         {col.key === 'todo' && (
                           <button

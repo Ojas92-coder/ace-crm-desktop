@@ -301,7 +301,7 @@ export default function UserDashboard({ collapsed, onToggle }) {
           <button
             type="button"
             className="btn-dash-action"
-            onClick={() => navigate('/claude')}
+            onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
             title="Open Ask Ace AI"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
@@ -560,16 +560,16 @@ export default function UserDashboard({ collapsed, onToggle }) {
                       Need assistance drafting deliverables, generating meeting recaps, or summarizing progress?
                     </p>
                     <div className="ai-quick-prompts">
-                      <button type="button" onClick={() => navigate('/claude')} className="ai-prompt-pill">
+                      <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))} className="ai-prompt-pill">
                         Draft completion remark ↗
                       </button>
-                      <button type="button" onClick={() => navigate('/claude')} className="ai-prompt-pill">
+                      <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))} className="ai-prompt-pill">
                         Plan today's deliverables ↗
                       </button>
                     </div>
                     <button
                       type="button"
-                      onClick={() => navigate('/claude')}
+                      onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
                       className="btn-open-claude"
                     >
                       <Sparkles size={15} strokeWidth={2.4} />

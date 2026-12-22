@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { authFetch, resolveUrl } from '../utils/api'
 import auth from '../utils/auth'
+import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
 import '../components/dashboard.css'
 
 function formatDateTime(value) {
@@ -400,39 +401,7 @@ export default function MyWork({ collapsed }) {
                       </p>
                     )}
 
-                    {Array.isArray(task.attachments) && task.attachments.length > 0 && (
-                      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 10 }}>
-                        {task.attachments.map((att, idx) => {
-                          const rawUrl = att.url || att.path || ''
-                          const fullUrl = rawUrl.startsWith('http')
-                            ? rawUrl
-                            : resolveUrl(rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`)
-                          return (
-                            <a
-                              key={idx}
-                              href={fullUrl}
-                              target="_blank"
-                              rel="noreferrer"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 5,
-                                padding: '4px 10px',
-                                borderRadius: 8,
-                                fontSize: 12,
-                                fontWeight: 500,
-                                background: 'var(--accent-light)',
-                                color: 'var(--accent)',
-                                textDecoration: 'none'
-                              }}
-                            >
-                              <span>{att.mimetype === 'link/drive' ? '▶ Drive / Media:' : '📎'}</span>
-                              <span>{att.originalName || att.filename || 'Open Attachment'}</span>
-                            </a>
-                          )
-                        })}
-                      </div>
-                    )}
+                    <TaskAttachmentsBar attachments={task.attachments || task.attachments_json} />
 
                     <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 12, color: 'var(--muted)' }}>
                       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>

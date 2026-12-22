@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
-import { FolderOpen, Upload, RefreshCw, ExternalLink, FolderPlus, FileText } from 'lucide-react'
-import { authFetch, resolveUrl } from '../utils/api'
+import { FolderOpen, Upload, RefreshCw, FolderPlus, FileText } from 'lucide-react'
+import { authFetch } from '../utils/api'
+import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
 import '../components/dashboard.css'
 
 export default function FilesDrive({ collapsed }) {
@@ -99,11 +100,9 @@ export default function FilesDrive({ collapsed }) {
       </header>
 
       {lastLink && (
-        <div className="card" style={{ padding: 14, marginBottom: 16, borderColor: '#10b981', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <div className="card" style={{ padding: 14, marginBottom: 16, borderColor: '#10b981', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
           <span style={{ fontSize: 13 }}>Uploaded <strong>{lastLink.originalName}</strong></span>
-          <a href={resolveUrl(lastLink.url)} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 700, fontSize: 13, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            Open Link <ExternalLink size={13} />
-          </a>
+          <TaskAttachmentsBar attachments={[lastLink]} compact />
         </div>
       )}
 
@@ -151,12 +150,17 @@ export default function FilesDrive({ collapsed }) {
                 <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>CLIENT / TASK</th>
                 <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>STAGE</th>
                 <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>UPLOADED BY</th>
-                <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>LINK</th>
+                <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>PLAY / DOWNLOAD</th>
               </tr>
             </thead>
             <tbody>
               {uploads.map((u) => {
-                const href = u.drive_url || (u.local_path ? resolveUrl(`/uploads/${u.local_path.split(/[\\/]/).pop()}`) : '#')
+                const mediaAtt = {
+                  url: u.drive_url || (u.local_path ? `/uploads/${u.local_path.split(/[\\/]/).pop()}` : ''),
+                  originalName: u.file_name,
+                  filename: u.file_name,
+                  size: u.file_size_bytes || 0,
+                }
                 return (
                   <tr key={u.id} style={{ borderBottom: '1px solid var(--border)' }}>
                     <td style={{ padding: '12px 16px', fontWeight: 600, fontSize: 13 }}>{u.file_name}</td>
@@ -167,9 +171,7 @@ export default function FilesDrive({ collapsed }) {
                     <td style={{ padding: '12px 16px', fontSize: 12 }}>{u.drive_stage || 'in_review'}</td>
                     <td style={{ padding: '12px 16px', fontSize: 12 }}>{u.uploaded_by_name || '—'}</td>
                     <td style={{ padding: '12px 16px' }}>
-                      <a href={href} target="_blank" rel="noreferrer" style={{ color: 'var(--accent)', fontWeight: 600, fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        Open <ExternalLink size={12} />
-                      </a>
+                      <TaskAttachmentsBar attachments={[mediaAtt]} compact />
                     </td>
                   </tr>
                 )

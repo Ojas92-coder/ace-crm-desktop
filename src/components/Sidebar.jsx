@@ -206,17 +206,18 @@ export default function Sidebar({ collapsed = false, onToggle }) {
       </div>
 
       <nav className="menu">
-        <NavLink
-          to={ACE_OS_TOP_AI.path}
-          className={({ isActive }) => (isActive ? 'active nav-claude' : 'nav-claude')}
-          title="Ask Ace AI Copilot"
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
+          className="nav-claude"
+          title="Ask Ace AI Copilot (Ctrl+K)"
         >
           <div className="claude-icon-wrap">
-            <Sparkles size={18} strokeWidth={2.4} className="menu-icon claude-sparkle" />
+            <Sparkles size={15} strokeWidth={2.4} className="menu-icon claude-sparkle" />
           </div>
           <span className="label">{ACE_OS_TOP_AI.label}</span>
-          <span className="ai-status-pill">{ACE_OS_TOP_AI.badge}</span>
-        </NavLink>
+          <span className="ai-status-pill">AI</span>
+        </button>
 
         {ACE_OS_SECTIONS.map((group) => {
           const visibleItems = group.items.filter(canSeeItem)

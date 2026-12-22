@@ -252,6 +252,7 @@ table td {
 .main-viewport {
   margin-left: 280px;
   width: calc(100% - 280px);
+  min-width: 0;
   min-height: 100vh;
   background-color: transparent;
   color: var(--text);
@@ -260,11 +261,39 @@ table td {
   flex-direction: column;
   transition: margin-left 0.25s cubic-bezier(0.16, 1, 0.3, 1), width 0.25s cubic-bezier(0.16, 1, 0.3, 1);
   padding: 0;
+  overflow-x: hidden;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
 .main-viewport.collapsed {
   margin-left: 80px;
   width: calc(100% - 80px);
+}
+
+/* Crisp text visibility & responsive scaling on any laptop or desktop screen */
+@media (max-width: 1366px) {
+  .sidebar {
+    width: 244px !important;
+  }
+  .main-viewport {
+    margin-left: 244px;
+    width: calc(100% - 244px);
+  }
+  .cd-page,
+  .tb-page {
+    padding: 16px 18px 32px !important;
+  }
+}
+
+@media (max-width: 1024px) {
+  .sidebar {
+    width: 220px !important;
+  }
+  .main-viewport {
+    margin-left: 220px;
+    width: calc(100% - 220px);
+  }
 }
 
 /* Reset inner page margins so they fill the viewport without double indentation */

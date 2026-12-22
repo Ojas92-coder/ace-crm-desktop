@@ -265,7 +265,7 @@ export default function AdminDashboard({ collapsed, onToggle }) {
           <button
             type="button"
             className="btn-dash-action"
-            onClick={() => navigate('/claude')}
+            onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
             title="Open Ask Ace AI"
           >
             <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
@@ -552,7 +552,7 @@ export default function AdminDashboard({ collapsed, onToggle }) {
                   <button
                     type="button"
                     className="btn-copilot-quick"
-                    onClick={() => navigate('/claude')}
+                    onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
                   >
                     <span>📊 Executive Standup Briefing</span>
                     <ArrowUpRight size={13} />
@@ -560,7 +560,7 @@ export default function AdminDashboard({ collapsed, onToggle }) {
                   <button
                     type="button"
                     className="btn-copilot-quick"
-                    onClick={() => navigate('/claude')}
+                    onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
                   >
                     <span>🚨 Audit Overdue Bottlenecks</span>
                     <ArrowUpRight size={13} />
@@ -568,7 +568,7 @@ export default function AdminDashboard({ collapsed, onToggle }) {
                   <button
                     type="button"
                     className="btn-copilot-quick"
-                    onClick={() => navigate('/claude')}
+                    onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
                   >
                     <span>👥 Workforce Capacity Check</span>
                     <ArrowUpRight size={13} />

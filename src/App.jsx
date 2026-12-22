@@ -14,7 +14,6 @@ import RequireAuth from './components/RequireAuth'
 import { AuthProvider } from './context/AuthProvider'
 import Sidebar from './components/Sidebar'
 import ClientDashboard from './pages/ClientDashboard'
-import ClaudeAIAgent from './pages/ClaudeAIAgent'
 import MyWork from './pages/MyWork'
 import DoneToday from './pages/DoneToday'
 import Escalations from './pages/Escalations'
@@ -34,7 +33,7 @@ import DepartmentBoards from './pages/DepartmentBoards'
 import ClaudeCopilotDrawer from './components/ClaudeCopilotDrawer'
 import NotificationPoller from './components/NotificationPoller'
 import Campaigns from './pages/Campaigns'
-import WorkLogs from './pages/WorkLogs'
+import TaskBuilder from './pages/TaskBuilder'
 import Analytics from './pages/Analytics'
 import Meetings from './pages/Meetings'
 import AceOsSamplePage from './pages/AceOsSamplePage'
@@ -58,13 +57,12 @@ export default function App(){
             <main className={`main-viewport ${collapsed ? 'collapsed' : ''}`}>
               <Outlet/>
             </main>
-            {/* ✦ Omnipresent Claude AI CRM Copilot */}
+            {/* ✦ Omnipresent Ask Ace AI Copilot */}
             <ClaudeCopilotDrawer />
             <NotificationPoller />
           </div>
         }>
           <Route path="/" element={<RequireAuth><Dashboard collapsed={collapsed} onToggle={() => setCollapsed(s => !s)} /></RequireAuth>} />
-          <Route path="/claude" element={<RequireAuth><ClaudeAIAgent collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/my-work" element={<RequireAuth><MyWork collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/done-today" element={<RequireAuth><DoneToday collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/escalations" element={<RequireAuth><Escalations collapsed={collapsed} /></RequireAuth>} />
@@ -84,7 +82,7 @@ export default function App(){
           <Route path="/clients/:id" element={<RequireAuth><ClientDashboard collapsed={collapsed} /></RequireAuth>} />
           <Route path="/campaigns" element={<RequireAuth><Campaigns collapsed={collapsed} /></RequireAuth>} />
           <Route path="/approvals" element={<RequireAuth><Approvals collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/worklogs" element={<RequireAuth><WorkLogs collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/worklogs" element={<RequireAuth><TaskBuilder collapsed={collapsed} /></RequireAuth>} />
           <Route path="/analytics" element={<RequireAuth><Analytics collapsed={collapsed} /></RequireAuth>} />
           <Route path="/meetings" element={<RequireAuth><Meetings collapsed={collapsed} /></RequireAuth>} />
           <Route path="/messages" element={<RequireAuth><Messages collapsed={collapsed} /></RequireAuth>} />
