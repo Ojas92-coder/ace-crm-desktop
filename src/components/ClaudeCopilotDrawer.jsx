@@ -213,8 +213,15 @@ export default function ClaudeCopilotDrawer() {
 
   // Listen for global Ace AI open/toggle events (from Sidebar & page buttons)
   useEffect(() => {
-    const handleOpen = () => {
+    const handleOpen = (ev) => {
       setIsOpen(true)
+      const incomingPrompt = ev?.detail?.prompt ? String(ev.detail.prompt).trim() : ''
+      if (incomingPrompt) {
+        setPrompt(incomingPrompt)
+        if (ev?.detail?.autoSubmit) {
+          setTimeout(() => handleSendMessage(incomingPrompt), 120)
+        }
+      }
       setTimeout(() => inputRef.current?.focus(), 140)
     }
     const handleToggle = () => {

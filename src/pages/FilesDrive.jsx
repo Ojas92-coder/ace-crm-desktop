@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { FolderOpen, Upload, RefreshCw, FolderPlus, FileText } from 'lucide-react'
 import { authFetch } from '../utils/api'
+import { uploadFileToCrmDrive } from '../utils/driveUpload'
 import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
 import '../components/dashboard.css'
 
@@ -13,6 +14,7 @@ export default function FilesDrive({ collapsed }) {
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
   const [lastLink, setLastLink] = useState(null)
+  const [uploadQueue, setUploadQueue] = useState([])
 
   async function loadDrive() {
     setLoading(true)
@@ -39,23 +41,29 @@ export default function FilesDrive({ collapsed }) {
   }, [clientFilter])
 
   async function handleUploadFile(e) {
-    const file = e.target.files?.[0]
-    if (!file) return
-    setUploading(true)
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      const res = await authFetch('/api/drive/upload', { method: 'POST', body: fd })
-      const data = await res.json().catch(() => ({}))
-      if (res.ok && data.file) {
-        setLastLink(data.file)
-        loadDrive()
-      } else {
-        alert(data.error || 'Upload failed')
-      }
-    } finally {
-      setUploading(false)
-      e.target.value = ''
+    const files = Array.from(e.target.files || [])
+    if (!files.length) return
+    e.target.value = ''
+    const clientName = clients.find((c) => String(c.id || c._id) === String(clientFilter))?.name || 'General'
+
+    for (const file of files) {
+      const qid = `fd-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      setUploadQueue((prev) => [{ id: qid, name: file.name, pct: 2, status: 'uploading', error: '' }, ...prev])
+      uploadFileToCrmDrive(
+        file,
+        { clientName, taskTitle: 'Drive Library Upload' },
+        (pct) => setUploadQueue((prev) => prev.map((x) => (x.id === qid ? { ...x, pct } : x)))
+      )
+        .then((uploaded) => {
+          setUploadQueue((prev) => prev.map((x) => (x.id === qid ? { ...x, pct: 100, status: 'done' } : x)))
+          if (uploaded) setLastLink(uploaded)
+          loadDrive()
+        })
+        .catch((err) => {
+          setUploadQueue((prev) =>
+            prev.map((x) => (x.id === qid ? { ...x, status: 'error', error: err.message || 'Upload failed' } : x))
+          )
+        })
     }
   }
 
@@ -93,11 +101,24 @@ export default function FilesDrive({ collapsed }) {
             <FolderPlus size={14} /> <span>Provision Month Folders</span>
           </button>
           <label className="btn-primary" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
-            <Upload size={14} /> <span>{uploading ? 'Uploading...' : 'Upload File'}</span>
-            <input type="file" hidden onChange={handleUploadFile} disabled={uploading} />
+            <Upload size={14} /> <span>Upload File</span>
+            <input type="file" multiple hidden onChange={handleUploadFile} />
           </label>
         </div>
       </header>
+
+      {uploadQueue.length > 0 && (
+        <div className="card" style={{ padding: 12, marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {uploadQueue.map((q) => (
+            <div key={q.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, fontSize: 12.5 }}>
+              <span style={{ fontWeight: 600 }}>{q.name}</span>
+              <span style={{ color: q.status === 'error' ? '#dc2626' : q.status === 'done' ? '#16a34a' : '#2563eb', fontWeight: 700 }}>
+                {q.status === 'uploading' ? `Uploading ${q.pct}%` : q.status === 'done' ? 'Uploaded ✓' : q.error}
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
 
       {lastLink && (
         <div className="card" style={{ padding: 14, marginBottom: 16, borderColor: '#10b981', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>

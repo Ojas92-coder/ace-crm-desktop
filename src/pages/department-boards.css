@@ -1,9 +1,91 @@
 .dept-boards-page {
-  padding: 24px 28px 48px;
+  padding: 22px 26px 48px;
   min-height: 100vh;
   box-sizing: border-box;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--bg, #f8f7f4);
+  color: var(--text, #111827);
+}
+
+.db-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+
+.db-header h1 {
+  margin: 0 0 3px;
+  font-size: 24px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--text, #111827);
+}
+
+.db-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted, #6b7280);
+}
+
+.db-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.db-viewing-label {
+  font-size: 12px;
+  color: var(--muted, #6b7280);
+}
+
+.db-role-toggle {
+  display: inline-flex;
+  background: var(--card, #ffffff);
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+
+.db-role-btn {
+  border: none;
+  background: transparent;
+  color: var(--text-dim, #4b5563);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.db-role-btn.is-active {
+  background: #111827;
+  color: #ffffff;
+}
+
+[data-theme='dark'] .db-role-btn.is-active {
+  background: #2563eb;
+}
+
+.db-btn-add {
+  border: none;
+  background: #2563eb;
+  color: #ffffff;
+  font-size: 12.5px;
+  font-weight: 650;
+  padding: 8px 14px;
+  border-radius: 9px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.db-btn-add:hover {
+  background: #1d4ed8;
 }
 
 .dept-pills-bar {
@@ -11,7 +93,7 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
+  margin-bottom: 14px;
 }
 
 .dept-pill-tab {
@@ -19,40 +101,39 @@
   align-items: center;
   gap: 8px;
   padding: 7px 14px;
-  border-radius: 999px;
-  border: 1px solid var(--border);
-  background: var(--card);
-  color: var(--text-dim);
+  border-radius: 10px;
+  border: 1.5px solid transparent;
   font-size: 13px;
-  font-weight: 500;
+  font-weight: 650;
   cursor: pointer;
-  transition: var(--transition);
+  transition: transform 0.12s ease, box-shadow 0.15s ease;
 }
 
 .dept-pill-tab:hover {
-  border-color: var(--border-hover);
-  color: var(--text);
+  transform: translateY(-1px);
 }
 
-.dept-pill-tab.active {
-  border-color: var(--accent);
-  background: var(--accent-light);
-  color: var(--accent);
-  font-weight: 600;
-}
+.dept-pill-tab.tone-orange { background: #fff7ed; color: #c2410c; border-color: #fed7aa; }
+.dept-pill-tab.tone-purple { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
+.dept-pill-tab.tone-pink   { background: #fdf2f8; color: #be185d; border-color: #fbcfe8; }
+.dept-pill-tab.tone-blue   { background: #eff6ff; color: #1d4ed8; border-color: #bfdbfe; }
+.dept-pill-tab.tone-green  { background: #ecfdf5; color: #15803d; border-color: #bbf7d0; }
+.dept-pill-tab.tone-gray   { background: var(--card, #ffffff); color: var(--text, #111827); border-color: var(--border, #e5e7eb); }
+
+.dept-pill-tab.active.tone-orange { border-color: #ea580c; box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.16); }
+.dept-pill-tab.active.tone-purple { border-color: #7c3aed; box-shadow: 0 0 0 2px rgba(124, 58, 237, 0.16); }
+.dept-pill-tab.active.tone-pink   { border-color: #db2777; box-shadow: 0 0 0 2px rgba(219, 39, 119, 0.16); }
+.dept-pill-tab.active.tone-blue   { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.16); }
+.dept-pill-tab.active.tone-green  { border-color: #16a34a; box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.16); }
+.dept-pill-tab.active.tone-gray   { border-color: #111827; }
 
 .dept-pill-count {
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   padding: 1px 7px;
   border-radius: 999px;
-  background: var(--bg-subtle);
-  color: var(--muted);
-}
-
-.dept-pill-tab.active .dept-pill-count {
-  background: var(--accent);
-  color: #ffffff;
+  background: rgba(255, 255, 255, 0.75);
+  color: inherit;
 }
 
 .dept-rules-banner {

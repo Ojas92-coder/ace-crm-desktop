@@ -28,8 +28,18 @@ export default function CommonDashboard({ collapsed }) {
 
   useEffect(() => {
     loadCommonDashboard()
-    const timer = setInterval(loadCommonDashboard, 30000)
-    return () => clearInterval(timer)
+    const onFocus = () => loadCommonDashboard()
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') loadCommonDashboard()
+    }
+    window.addEventListener('focus', onFocus)
+    document.addEventListener('visibilitychange', onVisible)
+    const timer = setInterval(loadCommonDashboard, 15000)
+    return () => {
+      window.removeEventListener('focus', onFocus)
+      document.removeEventListener('visibilitychange', onVisible)
+      clearInterval(timer)
+    }
   }, [])
 
   const kpis = data?.kpis || {}

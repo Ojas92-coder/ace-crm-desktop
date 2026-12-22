@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, RefreshCw, GripVertical, AlertTriangle } from 'lucide-react';
+import { Plus, GripVertical, AlertTriangle } from 'lucide-react';
 import { authFetch } from '../utils/api';
 import auth from '../utils/auth';
 import TaskCreate from '../components/TaskCreate';
@@ -14,6 +14,26 @@ const COLUMNS = [
   { key: 'changes_needed', label: 'Changes needed', dot: '#ec4899' },
   { key: 'done', label: 'Done', dot: '#10b981' },
 ];
+
+function getDeptTone(name = '') {
+  const n = String(name).toLowerCase();
+  if (n.includes('ad')) return 'tone-orange';
+  if (n.includes('video')) return 'tone-purple';
+  if (n.includes('graphic')) return 'tone-pink';
+  if (n.includes('social')) return 'tone-blue';
+  if (n.includes('web') || n.includes('tech')) return 'tone-green';
+  return 'tone-gray';
+}
+
+function getDeptManagerLabel(name = '') {
+  const n = String(name).toLowerCase();
+  if (n.includes('video')) return 'Anuj';
+  if (n.includes('graphic')) return 'Shivam';
+  if (n.includes('social')) return 'Deepanshi';
+  if (n.includes('ad')) return 'Ad Lead';
+  if (n.includes('web') || n.includes('tech')) return 'Tech Head';
+  return 'Manager';
+}
 
 function formatDue(value) {
   if (!value) return 'No due';
@@ -54,8 +74,10 @@ export default function DepartmentBoards({ collapsed }) {
   );
   const isAdmin = currentRoles.some((r) => ['superadmin', 'admin', 'founder', 'operations'].includes(r));
   const isDeptHead = currentRoles.some((r) => ['department_head', 'dept_manager'].includes(r));
+  const [viewMode, setViewMode] = useState(() => (isAdmin || isDeptHead ? 'manager' : 'employee'));
 
   function canApproveTask(task) {
+    if (viewMode === 'employee') return false;
     if (isAdmin) return true;
     if (currentUser?.id && Number(task.created_by) === Number(currentUser.id)) return true;
     if (!isDeptHead) return false;
@@ -189,36 +211,34 @@ export default function DepartmentBoards({ collapsed }) {
 
   return (
     <div className={`dept-boards-page ${collapsed ? 'collapsed-main' : ''}`}>
-      <header className="page-header-v2">
-        <div className="page-header-left">
-          <div className="page-title-row">
-            <h1>Department boards</h1>
-            <span className="page-count-badge">{allTasks.length} TASKS</span>
-          </div>
-          <p className="page-subtitle">
-            Drag cards between stages. Only authorized Department Heads (Task Approval Team), Task Creators, or Admins can mark work as Done.
+      <header className="db-header">
+        <div>
+          <h1>Department boards</h1>
+          <p className="db-subtitle">
+            Drag cards between stages. Only the department manager can mark work as Done.
           </p>
         </div>
 
-        <div className="page-header-actions">
-          <span
-            style={{
-              padding: '7px 12px',
-              borderRadius: 10,
-              border: '1px solid var(--border)',
-              background: 'var(--card)',
-              fontSize: 12.5,
-              color: 'var(--text-dim)',
-            }}
-          >
-            Viewing as: <strong style={{ color: 'var(--text)' }}>{currentUser?.name || currentUser?.username || 'User'}</strong>
-          </span>
-          <button type="button" className="btn-dash-action" onClick={() => loadBoard()}>
-            <RefreshCw size={14} />
-            <span>Refresh</span>
-          </button>
-          <button type="button" className="btn-dash-primary" onClick={() => setShowCreate(true)}>
-            <Plus size={15} />
+        <div className="db-header-right">
+          <span className="db-viewing-label">Viewing as</span>
+          <div className="db-role-toggle">
+            <button
+              type="button"
+              className={`db-role-btn ${viewMode === 'employee' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('employee')}
+            >
+              Employee
+            </button>
+            <button
+              type="button"
+              className={`db-role-btn ${viewMode === 'manager' ? 'is-active' : ''}`}
+              onClick={() => setViewMode('manager')}
+            >
+              Manager ({selectedDeptObj ? getDeptManagerLabel(selectedDeptObj.name) : 'Anuj'})
+            </button>
+          </div>
+          <button type="button" className="db-btn-add" onClick={() => setShowCreate(true)}>
+            <Plus size={14} />
             <span>Task</span>
           </button>
         </div>
@@ -226,36 +246,32 @@ export default function DepartmentBoards({ collapsed }) {
 
       {/* Department Filter Pills */}
       <div className="dept-pills-bar">
-        <button
-          type="button"
-          className={`dept-pill-tab ${selectedDeptId === 'all' ? 'active' : ''}`}
-          onClick={() => setSelectedDeptId('all')}
-        >
-          <span>All Departments</span>
-          <span className="dept-pill-count">{allTasks.length}</span>
-        </button>
-
-        {departments.map((dept) => {
-          const count = allTasks.filter((t) => taskMatchesDept(t, dept)).length;
-          return (
-            <button
-              key={dept.id}
-              type="button"
-              className={`dept-pill-tab ${String(selectedDeptId) === String(dept.id) ? 'active' : ''}`}
-              onClick={() => setSelectedDeptId(dept.id)}
-            >
-              <span>{dept.name}</span>
-              <span className="dept-pill-count">{count}</span>
-            </button>
-          );
-        })}
+        {departments
+          .filter((d) => !/^operations$/i.test(String(d.name || '').trim()) || allTasks.some((t) => taskMatchesDept(t, d)))
+          .map((dept) => {
+            const count = allTasks.filter((t) => taskMatchesDept(t, dept)).length;
+            const isActive = String(selectedDeptId) === String(dept.id);
+            return (
+              <button
+                key={dept.id}
+                type="button"
+                className={`dept-pill-tab ${getDeptTone(dept.name)} ${isActive ? 'active' : ''}`}
+                onClick={() => setSelectedDeptId((prev) => (String(prev) === String(dept.id) ? 'all' : dept.id))}
+              >
+                <span>{dept.name}</span>
+                <span className="dept-pill-count">{count}</span>
+              </button>
+            );
+          })}
       </div>
 
       {/* Rules Banner */}
       <div className="dept-rules-banner">
         <div>
-          <strong>Rules:</strong> Employees can move cards through <em>To do</em>, <em>In progress</em> and <em>In review</em>. Only authorized Department Heads (from Task Approval Team), Task Creators, or Admins can move cards to <em>Done</em> or <em>Changes needed</em>.{' '}
-          <span style={{ color: 'var(--danger-text)', fontWeight: 600 }}>Escalation cards always stay at the top.</span>
+          <strong>Rules:</strong> Employees can move cards through <em>To do</em>, <em>In progress</em> and <em>In review</em>. Only{' '}
+          <strong>{selectedDeptObj ? getDeptManagerLabel(selectedDeptObj.name) : 'Anuj'}</strong>{' '}
+          ({selectedDeptObj ? `${selectedDeptObj.name} manager` : 'Department manager'}) can move cards to <em>Done</em> or <em>Changes needed</em>.{' '}
+          <span style={{ color: '#dc2626', fontWeight: 650 }}>Escalation cards always stay at the top.</span>
         </div>
         <span className="dept-rules-tip">Tip: drag a card and drop it into another column</span>
       </div>

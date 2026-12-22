@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Play, Download, Maximize2, X, FileText } from 'lucide-react'
 import { resolveUrl } from '../utils/api'
 import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
@@ -224,7 +225,7 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                     fontWeight: 600,
                     cursor: downloadingKey ? 'wait' : 'pointer',
                   }}
-                  title="Chunked Download inside CRM"
+                  title="Download"
                 >
                   <Download size={10} />
                   <span>{isDownloading ? `${downloadState.pct}%` : !compact ? 'Download' : ''}</span>
@@ -277,22 +278,23 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
         <div style={{ fontSize: 11.5, color: '#ef4444', marginTop: 2 }}>{downloadError}</div>
       )}
 
-      {/* Built-in High-Quality Media Player & Preview Modal */}
-      {activeMedia && (
-        <div
-          style={{
-            position: 'fixed',
-            inset: 0,
-            background: 'rgba(15, 23, 42, 0.78)',
-            backdropFilter: 'blur(4px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            zIndex: 9999,
-            padding: 20,
-          }}
-          onClick={() => setActiveMedia(null)}
-        >
+      {/* Built-in High-Quality Media Player & Preview Modal (rendered in body portal) */}
+      {activeMedia &&
+        createPortal(
+          <div
+            style={{
+              position: 'fixed',
+              inset: 0,
+              background: 'rgba(15, 23, 42, 0.78)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 99999,
+              padding: 20,
+            }}
+            onClick={() => setActiveMedia(null)}
+          >
           <div
             ref={playerContainerRef}
             style={{
@@ -458,7 +460,6 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                       src={activeMedia.adaptivePreviewUrl}
                       title={activeMedia.name}
                       allow="autoplay; fullscreen"
-                      sandbox="allow-scripts allow-same-origin allow-presentation"
                       allowFullScreen
                       style={{ width: '100%', height: '68vh', border: 'none' }}
                     />
@@ -482,7 +483,14 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                     src={activeMedia.originalStreamUrl}
                     controls
                     autoPlay
+                    playsInline
                     controlsList="nodownload"
+                    onLoadedMetadata={(e) => {
+                      const v = e.currentTarget
+                      if (v.videoWidth === 0 && activeMedia.driveId && qualityMode !== 'adaptive') {
+                        setQualityMode('adaptive')
+                      }
+                    }}
                     onError={() => {
                       if (activeMedia.driveId && qualityMode !== 'adaptive') {
                         setQualityMode('adaptive')
@@ -499,8 +507,9 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
               )}
             </div>
           </div>
-        </div>
-      )}
+        </div>,
+          document.body
+        )}
     </>
   )
 }
