@@ -147,18 +147,18 @@ export default function Clients({ collapsed }) {
       </header>
 
       {/* 2. Top Metric KPI Ribbon */}
-      <section className="dash-kpi-ribbon" style={{ marginBottom: 24 }}>
+      <section className="dash-kpi-ribbon" style={{ marginBottom: 22 }}>
         <div className="kpi-card card-indigo">
           <div className="kpi-icon-wrap icon-indigo">
             <Building2 size={22} strokeWidth={2.2} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Total Portfolios</span>
+            <span className="kpi-label">Total Clients</span>
             <div className="kpi-number-row">
               <span className="kpi-number">{total}</span>
               <span className="kpi-sub-badge badge-active">{active} active</span>
             </div>
-            <span className="kpi-footer-note">All registered client accounts</span>
+            <span className="kpi-footer-note">Registered client accounts</span>
           </div>
         </div>
 
@@ -167,10 +167,10 @@ export default function Clients({ collapsed }) {
             <CheckCircle2 size={22} strokeWidth={2.2} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Active Relationships</span>
+            <span className="kpi-label">Active Retainers</span>
             <div className="kpi-number-row">
               <span className="kpi-number">{active}</span>
-              <span className="kpi-sub-badge badge-emerald">Synced & Live</span>
+              <span className="kpi-sub-badge badge-emerald">Live</span>
             </div>
             <span className="kpi-footer-note">Ongoing deliverable pipelines</span>
           </div>
@@ -181,12 +181,12 @@ export default function Clients({ collapsed }) {
             <Briefcase size={22} strokeWidth={2.2} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Corporate Entities</span>
+            <span className="kpi-label">Brand Profiles</span>
             <div className="kpi-number-row">
               <span className="kpi-number">{withCompany}</span>
-              <span className="kpi-sub-badge badge-purple">Verified Brand</span>
+              <span className="kpi-sub-badge badge-purple">Configured</span>
             </div>
-            <span className="kpi-footer-note">With formal company profile</span>
+            <span className="kpi-footer-note">Clients with company details</span>
           </div>
         </div>
 
@@ -198,13 +198,11 @@ export default function Clients({ collapsed }) {
             <span className="kpi-label">Paused / Inactive</span>
             <div className="kpi-number-row">
               <span className="kpi-number">{inactive}</span>
-              {inactive > 0 ? (
-                <span className="kpi-sub-badge badge-danger">Needs Review</span>
-              ) : (
-                <span className="kpi-sub-badge badge-success">0 On Hold</span>
-              )}
+              <span className={`kpi-sub-badge ${inactive > 0 ? 'badge-danger' : 'badge-success'}`}>
+                {inactive > 0 ? `${inactive} paused` : 'None paused'}
+              </span>
             </div>
-            <span className="kpi-footer-note">Contracts awaiting renewal or onboarding</span>
+            <span className="kpi-footer-note">Click Active/Paused pill on any card to toggle</span>
           </div>
         </div>
       </section>

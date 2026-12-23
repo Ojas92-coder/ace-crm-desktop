@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Play, Download, Maximize2, X, FileText } from 'lucide-react'
+import { Play, Download, Maximize2, X, FileText, GripHorizontal, Minus } from 'lucide-react'
 import { resolveUrl } from '../utils/api'
 import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
 
@@ -49,11 +49,12 @@ export function getAttachmentUrls(att) {
   const mime = String(att?.mimetype || att?.mimeType || '').toLowerCase()
   const isImage = mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(name)
   const isVideo =
-    mime.startsWith('video/') ||
-    mime === 'link/drive' ||
-    att?.type === 'drive_link' ||
-    Boolean(driveId) ||
-    /\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(name)
+    !isImage &&
+    (mime.startsWith('video/') ||
+      mime === 'link/drive' ||
+      att?.type === 'drive_link' ||
+      Boolean(driveId) ||
+      /\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(name))
 
   const originalStreamUrl = driveId ? buildAuthenticatedDriveStreamUrl(driveId, name) : fullUrl
   const adaptivePreviewUrl = driveId ? `https://drive.google.com/file/d/${driveId}/preview` : fullUrl
@@ -78,7 +79,33 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
   const [downloadingKey, setDownloadingKey] = useState(null)
   const [downloadState, setDownloadState] = useState({ name: '', pct: 0, loadedBytes: 0, totalBytes: 0 })
   const [downloadError, setDownloadError] = useState('')
+  const [minimized, setMinimized] = useState(false)
+  const [playerPos, setPlayerPos] = useState(() => ({
+    x: typeof window !== 'undefined' ? Math.max(24, Math.floor((window.innerWidth - 660) / 2)) : 120,
+    y: 56,
+  }))
   const playerContainerRef = useRef(null)
+
+  function handlePlayerDragStart(e) {
+    if (e.target.closest('button, select, input, a')) return
+    e.preventDefault()
+    const startX = e.clientX
+    const startY = e.clientY
+    const originX = playerPos.x
+    const originY = playerPos.y
+
+    const onMove = (moveEvt) => {
+      const nextX = Math.min(Math.max(8, originX + (moveEvt.clientX - startX)), Math.max(8, window.innerWidth - 220))
+      const nextY = Math.min(Math.max(8, originY + (moveEvt.clientY - startY)), Math.max(8, window.innerHeight - 60))
+      setPlayerPos({ x: nextX, y: nextY })
+    }
+    const onUp = () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+  }
 
   const list = normalizeAttachments(attachments)
   if (list.length === 0) return null
@@ -185,6 +212,11 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                   onClick={() => {
                     setQualityMode('original')
                     setDownloadError('')
+                    setMinimized(false)
+                    setPlayerPos({
+                      x: Math.max(24, Math.floor((window.innerWidth - 660) / 2)),
+                      y: 56,
+                    })
                     setActiveMedia(info)
                   }}
                   style={{
@@ -278,54 +310,51 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
         <div style={{ fontSize: 11.5, color: '#ef4444', marginTop: 2 }}>{downloadError}</div>
       )}
 
-      {/* Built-in High-Quality Media Player & Preview Modal (rendered in body portal) */}
+      {/* Floating, Draggable, Non-Blocking Media Player Window */}
       {activeMedia &&
         createPortal(
           <div
-            style={{
-              position: 'fixed',
-              inset: 0,
-              background: 'rgba(15, 23, 42, 0.78)',
-              backdropFilter: 'blur(4px)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 99999,
-              padding: 20,
-            }}
-            onClick={() => setActiveMedia(null)}
-          >
-          <div
             ref={playerContainerRef}
             style={{
-              width: '100%',
-              maxWidth: 960,
-              background: 'var(--card, #111827)',
-              border: '1px solid var(--border)',
-              borderRadius: 16,
+              position: 'fixed',
+              left: playerPos.x,
+              top: playerPos.y,
+              width: minimized ? 360 : 660,
+              maxWidth: '94vw',
+              maxHeight: '90vh',
+              background: '#0f172a',
+              border: '1px solid rgba(148, 163, 184, 0.28)',
+              borderRadius: 14,
               overflow: 'hidden',
-              boxShadow: '0 24px 60px rgba(0, 0, 0, 0.5)',
+              boxShadow: '0 22px 55px rgba(2, 6, 23, 0.55)',
               display: 'flex',
               flexDirection: 'column',
+              zIndex: 99999,
+              resize: minimized ? 'none' : 'both',
             }}
-            onClick={(e) => e.stopPropagation()}
           >
+            {/* Top-Right Cross & Draggable Title Bar */}
             <div
+              onMouseDown={handlePlayerDragStart}
+              title="Drag to move player anywhere"
               style={{
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: 12,
-                padding: '12px 18px',
-                borderBottom: '1px solid var(--border)',
-                flexWrap: 'wrap',
+                gap: 10,
+                padding: '10px 12px',
+                background: '#1e293b',
+                borderBottom: minimized ? 'none' : '1px solid rgba(148, 163, 184, 0.18)',
+                cursor: 'grab',
+                userSelect: 'none',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 160 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1, minWidth: 0 }}>
+                <GripHorizontal size={15} color="#94a3b8" style={{ flexShrink: 0 }} />
                 <strong
                   style={{
-                    fontSize: 14.5,
-                    color: 'var(--text)',
+                    fontSize: 13.5,
+                    color: '#f8fafc',
                     overflow: 'hidden',
                     textOverflow: 'ellipsis',
                     whiteSpace: 'nowrap',
@@ -336,13 +365,12 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                 {activeMedia.sizeLabel && (
                   <span
                     style={{
-                      fontSize: 11,
+                      fontSize: 10.5,
                       fontWeight: 700,
-                      padding: '2px 8px',
+                      padding: '2px 7px',
                       borderRadius: 999,
-                      background: 'var(--card-2)',
-                      border: '1px solid var(--border)',
-                      color: 'var(--muted)',
+                      background: 'rgba(148, 163, 184, 0.16)',
+                      color: '#cbd5e1',
                       whiteSpace: 'nowrap',
                     }}
                   >
@@ -351,60 +379,37 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                 )}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                {activeMedia.isVideo && activeMedia.driveId && (
-                  <select
-                    value={qualityMode}
-                    onChange={(e) => setQualityMode(e.target.value)}
-                    title="Switch Video Quality"
-                    style={{
-                      background: 'var(--card-2)',
-                      color: 'var(--text)',
-                      border: '1px solid var(--border)',
-                      borderRadius: 8,
-                      padding: '5px 10px',
-                      fontSize: 12,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <option value="original">Original Quality (Full HD / 4K)</option>
-                    <option value="adaptive">Auto / Multi-Quality (1080p / 720p / 480p)</option>
-                  </select>
-                )}
-
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
                 <button
                   type="button"
-                  disabled={Boolean(downloadingKey)}
-                  onClick={() => handleChunkedDownload(activeMedia, 'modal')}
-                  className="btn-dash-primary"
-                  style={{ padding: '6px 12px', fontSize: 12.5 }}
+                  onClick={() => setMinimized((m) => !m)}
+                  title={minimized ? 'Expand player' : 'Minimize player'}
+                  style={{
+                    background: 'rgba(148, 163, 184, 0.15)',
+                    border: 'none',
+                    borderRadius: 7,
+                    color: '#e2e8f0',
+                    width: 28,
+                    height: 28,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    cursor: 'pointer',
+                  }}
                 >
-                  <Download size={13} />
-                  <span>{downloadingKey === 'modal' ? `Downloading ${downloadState.pct}%` : 'Download'}</span>
+                  <Minus size={14} />
                 </button>
-
-                <button
-                  type="button"
-                  onClick={handleFullscreen}
-                  className="btn-dash-action"
-                  style={{ padding: '6px 11px', fontSize: 12.5 }}
-                  title="Fullscreen"
-                >
-                  <Maximize2 size={13} />
-                  <span>Fullscreen</span>
-                </button>
-
                 <button
                   type="button"
                   onClick={() => setActiveMedia(null)}
+                  title="Close player"
                   style={{
-                    background: 'var(--card-2)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 8,
-                    color: 'var(--text)',
-                    width: 30,
-                    height: 30,
+                    background: 'rgba(239, 68, 68, 0.18)',
+                    border: '1px solid rgba(239, 68, 68, 0.35)',
+                    borderRadius: 7,
+                    color: '#fca5a5',
+                    width: 28,
+                    height: 28,
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
@@ -415,6 +420,91 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                 </button>
               </div>
             </div>
+
+            {/* Clean Action Toolbar */}
+            {!minimized && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '8px 12px',
+                  background: '#111827',
+                  borderBottom: '1px solid rgba(148, 163, 184, 0.15)',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div>
+                  {activeMedia.isVideo && activeMedia.driveId && (
+                    <select
+                      value={qualityMode}
+                      onChange={(e) => setQualityMode(e.target.value)}
+                      title="Switch Video Quality"
+                      style={{
+                        background: '#1e293b',
+                        color: '#f8fafc',
+                        border: '1px solid rgba(148, 163, 184, 0.28)',
+                        borderRadius: 7,
+                        padding: '5px 10px',
+                        fontSize: 12,
+                        fontWeight: 600,
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <option value="original">Original Quality (Full HD / 4K)</option>
+                      <option value="adaptive">Auto / Multi-Quality (1080p / 720p / 480p)</option>
+                    </select>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                  <button
+                    type="button"
+                    disabled={Boolean(downloadingKey)}
+                    onClick={() => handleChunkedDownload(activeMedia, 'modal')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '5px 11px',
+                      borderRadius: 7,
+                      border: 'none',
+                      background: '#2563eb',
+                      color: '#ffffff',
+                      fontSize: 12,
+                      fontWeight: 650,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Download size={13} />
+                    <span>{downloadingKey === 'modal' ? `Downloading ${downloadState.pct}%` : 'Download'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleFullscreen}
+                    title="Fullscreen"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      padding: '5px 10px',
+                      borderRadius: 7,
+                      border: '1px solid rgba(148, 163, 184, 0.28)',
+                      background: '#1e293b',
+                      color: '#f8fafc',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Maximize2 size={13} />
+                    <span>Fullscreen</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {downloadingKey === 'modal' && (
               <div style={{ padding: '8px 18px', background: 'var(--card-2)', borderBottom: '1px solid var(--border)', display: 'grid', gap: 5 }}>
@@ -446,70 +536,70 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
               </div>
             )}
 
-            <div style={{ background: '#000', minHeight: 440, flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
-              {activeMedia.isImage && !activeMedia.driveId ? (
-                <img
-                  src={activeMedia.originalStreamUrl}
-                  alt={activeMedia.name}
-                  style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain' }}
-                />
-              ) : activeMedia.isVideo ? (
-                qualityMode === 'adaptive' && activeMedia.driveId ? (
-                  <>
-                    <iframe
-                      src={activeMedia.adaptivePreviewUrl}
-                      title={activeMedia.name}
-                      allow="autoplay; fullscreen"
-                      allowFullScreen
-                      style={{ width: '100%', height: '68vh', border: 'none' }}
-                    />
-                    {/* Cover Google Drive's top-right pop-out icon so users cannot open Drive */}
-                    <div
-                      style={{
-                        position: 'absolute',
-                        top: 0,
-                        right: 0,
-                        width: 56,
-                        height: 56,
-                        background: 'rgba(0, 0, 0, 0.92)',
-                        zIndex: 10,
-                        pointerEvents: 'auto',
-                      }}
-                    />
-                  </>
-                ) : (
-                  <video
-                    key={activeMedia.originalStreamUrl}
+            {!minimized && (
+              <div style={{ background: '#000', minHeight: 340, flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+                {activeMedia.isImage ? (
+                  <img
                     src={activeMedia.originalStreamUrl}
-                    controls
-                    autoPlay
-                    playsInline
-                    preload="metadata"
-                    controlsList="nodownload"
-                    onError={(e) => {
-                      const err = e.currentTarget?.error
-                      // Only fall back to Drive adaptive preview if the browser cannot decode the media at all
-                      if (
-                        err &&
-                        (err.code === 3 || err.code === 4) &&
-                        activeMedia.driveId &&
-                        qualityMode !== 'adaptive'
-                      ) {
-                        setQualityMode('adaptive')
-                      }
-                    }}
-                    style={{ width: '100%', maxHeight: '72vh', outline: 'none' }}
+                    alt={activeMedia.name}
+                    style={{ maxWidth: '100%', maxHeight: '62vh', objectFit: 'contain' }}
                   />
-                )
-              ) : (
-                <div style={{ color: '#fff', padding: 32, textAlign: 'center', display: 'grid', gap: 12 }}>
-                  <FileText size={36} style={{ margin: '0 auto' }} />
-                  <span>Preview not available inline. Use Download above to save inside CRM.</span>
-                </div>
-              )}
-            </div>
-          </div>
-        </div>,
+                ) : activeMedia.isVideo ? (
+                  qualityMode === 'adaptive' && activeMedia.driveId ? (
+                    <>
+                      <iframe
+                        src={activeMedia.adaptivePreviewUrl}
+                        title={activeMedia.name}
+                        allow="autoplay; fullscreen"
+                        allowFullScreen
+                        style={{ width: '100%', height: '58vh', border: 'none' }}
+                      />
+                      {/* Cover Google Drive's top-right pop-out icon so users cannot open Drive */}
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          right: 0,
+                          width: 56,
+                          height: 56,
+                          background: 'rgba(0, 0, 0, 0.92)',
+                          zIndex: 10,
+                          pointerEvents: 'auto',
+                        }}
+                      />
+                    </>
+                  ) : (
+                    <video
+                      key={activeMedia.originalStreamUrl}
+                      src={activeMedia.originalStreamUrl}
+                      controls
+                      autoPlay
+                      playsInline
+                      preload="metadata"
+                      controlsList="nodownload"
+                      onError={(e) => {
+                        const err = e.currentTarget?.error
+                        if (
+                          err &&
+                          (err.code === 3 || err.code === 4) &&
+                          activeMedia.driveId &&
+                          qualityMode !== 'adaptive'
+                        ) {
+                          setQualityMode('adaptive')
+                        }
+                      }}
+                      style={{ width: '100%', maxHeight: '62vh', outline: 'none' }}
+                    />
+                  )
+                ) : (
+                  <div style={{ color: '#fff', padding: 32, textAlign: 'center', display: 'grid', gap: 12 }}>
+                    <FileText size={36} style={{ margin: '0 auto' }} />
+                    <span>Preview not available inline. Use Download above to save inside CRM.</span>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>,
           document.body
         )}
     </>

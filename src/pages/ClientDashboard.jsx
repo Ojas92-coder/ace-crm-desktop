@@ -1,1146 +1,673 @@
 import React, { useEffect, useMemo, useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import {
-  Building2,
-  Plus,
-  Sparkles,
-  RefreshCw,
-  CheckCircle2,
-  Clock,
-  ShieldCheck,
-  MessageSquare,
-  ExternalLink,
-  Globe,
-  Layers,
-  ArrowUpRight,
-  TrendingUp,
-  Calendar,
-  CalendarDays,
-  CheckSquare,
-  DollarSign,
-  BarChart3,
-  Target,
-  Radio,
-  Video,
-  FileText,
-  Mail,
-  Folder,
-  Check,
-  Zap,
-  AlertTriangle,
-  ChevronRight,
-  Share2
-} from 'lucide-react'
+import { MessageSquare, Plus, ArrowRight, ArrowLeft } from 'lucide-react'
 import { authFetch } from '../utils/api'
 import TaskCreate from '../components/TaskCreate'
-import '../components/dashboard.css'
-import './client-dashboard.css'
+import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
+import './client-detail.css'
 
-function formatNumber(value) {
-  if (value === null || value === undefined || value === '') return '0'
-  return new Intl.NumberFormat().format(Number(value) || 0)
+const CORE_DEPTS = [
+  { key: 'ad_run', label: 'Ad run', match: /ad[\s_-]*run|paid[\s_-]*media/i },
+  { key: 'video', label: 'Video', match: /video/i },
+  { key: 'graphics', label: 'Graphics', match: /graphic/i },
+  { key: 'social_media', label: 'Social media', match: /social/i },
+  { key: 'website', label: 'Website', match: /web|it[\s_&-]*tech|tech/i },
+]
+
+function getInitials(name = 'CL') {
+  const parts = String(name || 'CL').trim().split(/\s+/)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[1][0]).toUpperCase()
 }
 
-function formatCurrency(value) {
-  const amount = Number(value) || 0
-  return new Intl.NumberFormat('en-US', {
-    style: 'currency',
-    currency: 'USD',
-    maximumFractionDigits: 0
-  }).format(amount)
+function formatShortDate(val) {
+  if (!val) return '—'
+  const d = new Date(val)
+  if (Number.isNaN(d.getTime())) return '—'
+  return d.toLocaleDateString('en-US', { weekday: 'short', day: 'numeric', month: 'short' })
 }
 
-function formatDate(value, withTime = false) {
-  if (!value) return '—'
-  const parsed = new Date(value)
-  if (Number.isNaN(parsed.getTime())) return '—'
-  return parsed.toLocaleString([], withTime
-    ? { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' }
-    : { month: 'short', day: 'numeric', year: 'numeric' })
-}
-
-function getDaysLabel(date) {
-  if (!date) return 'No due date'
-  const today = new Date()
-  const current = new Date(today.getFullYear(), today.getMonth(), today.getDate()).getTime()
-  const target = new Date(date)
-  const due = new Date(target.getFullYear(), target.getMonth(), target.getDate()).getTime()
-  const diffDays = Math.ceil((due - current) / (1000 * 60 * 60 * 24))
-  if (diffDays === 0) return 'Due today'
-  if (diffDays > 0) return `${diffDays} day${diffDays === 1 ? '' : 's'} remaining`
-  const overdue = Math.abs(diffDays)
-  return `${overdue} day${overdue === 1 ? '' : 's'} overdue`
-}
-
-function statusTone(status) {
-  const normalized = String(status || '').toLowerCase()
-  if (['completed', 'approved', 'published'].includes(normalized)) return 'success'
-  if (['rejected', 'overdue'].includes(normalized)) return 'danger'
-  if (['in_progress', 'scheduled', 'active'].includes(normalized)) return 'info'
-  if (['pending', 'new', 'draft'].includes(normalized)) return 'warning'
-  return 'neutral'
-}
-
-function completionTone(step) {
-  if (step?.completed) return 'success'
-  if (step?.workflowStatus === 'rejected' || step?.approvalStatus === 'rejected') return 'danger'
-  if (step?.workflowStatus === 'submitted' || step?.submittedBy) return 'warning'
-  if (step?.active) return 'info'
-  return 'neutral'
-}
-
-function onboardingStepLabel(step) {
-  if (step?.completed) return 'Approved'
-  if (step?.workflowStatus === 'rejected' || step?.approvalStatus === 'rejected') return 'Rejected'
-  if (step?.workflowStatus === 'submitted' || step?.submittedBy) return 'Submitted'
-  if (step?.active) return 'Active'
-  return 'Locked'
+function formatRelative(val) {
+  if (!val) return ''
+  const d = new Date(val)
+  if (Number.isNaN(d.getTime())) return ''
+  const diffMin = Math.floor((Date.now() - d.getTime()) / 60000)
+  if (diffMin < 1) return 'just now'
+  if (diffMin < 60) return `${diffMin}m ago`
+  const diffHr = Math.floor(diffMin / 60)
+  if (diffHr < 24) return `${diffHr}h ago`
+  return d.toLocaleDateString('en-US', { day: 'numeric', month: 'short' })
 }
 
 export default function ClientDashboard({ collapsed }) {
   const { id } = useParams()
   const navigate = useNavigate()
 
-  // State Management
-  const [activeTab, setActiveTab] = useState('overview') // 'overview' | 'ads' | 'onboarding' | 'tasks' | 'workspace' | 'activity'
-  const [summary, setSummary] = useState(null)
+  const [activeTab, setActiveTab] = useState('overview')
+  const [data, setData] = useState(null)
   const [adsSummary, setAdsSummary] = useState(null)
-  const [client, setClient] = useState(null)
-  const [onboarding, setOnboarding] = useState(null)
-  const [onboardModal, setOnboardModal] = useState({ open: false, onboardingId: null, stepIndex: null })
-  const [onboardScript, setOnboardScript] = useState('')
-  const [onboardReferences, setOnboardReferences] = useState('')
-  const [onboardNotes, setOnboardNotes] = useState('')
-  const [clients, setClients] = useState([])
-  const [users, setUsers] = useState([])
+  const [loading, setLoading] = useState(true)
   const [showCreate, setShowCreate] = useState(false)
-  const [adModal, setAdModal] = useState(null)
-  const [connectingSandbox, setConnectingSandbox] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
-  const [syncingAds, setSyncingAds] = useState(false)
-  const [connectingAll, setConnectingAll] = useState(false)
-  const [toastMessage, setToastMessage] = useState('')
 
-  async function load() {
+  const monthKey = useMemo(() => {
+    const now = new Date()
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
+  }, [])
+
+  const monthLabel = useMemo(
+    () => new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' }),
+    []
+  )
+  const monthShort = useMemo(() => new Date().toLocaleString('en-US', { month: 'short' }), [])
+
+  async function loadDashboard() {
     try {
-      const [sres, cres, ures, cresSingle, adsRes, onboardingRes] = await Promise.all([
-        authFetch(`/api/clients/${id}/summary`),
-        authFetch('/api/clients'),
-        authFetch('/api/users'),
-        authFetch(`/api/clients/${id}`),
+      const [dashRes, adsRes] = await Promise.all([
+        authFetch(`/api/clients/${id}/dashboard?monthKey=${monthKey}`),
         authFetch(`/api/clients/${id}/ads-summary`),
-        authFetch(`/api/onboarding?clientId=${id}`)
       ])
-      if (sres.ok) setSummary(await sres.json())
-      if (cres.ok) {
-        const cData = await cres.json()
-        setClients(Array.isArray(cData) ? cData : (cData?.clients || []))
+      if (dashRes.ok) {
+        setData(await dashRes.json())
       }
-      if (ures.ok) {
-        const uData = await ures.json()
-        setUsers(Array.isArray(uData) ? uData : (uData?.users || []))
+      if (adsRes.ok) {
+        setAdsSummary(await adsRes.json())
       }
-      if (cresSingle.ok) {
-        const singleData = await cresSingle.json()
-        setClient(singleData?.client || singleData)
-      }
-      if (adsRes.ok) setAdsSummary(await adsRes.json())
-      if (onboardingRes.ok) {
-        const oData = await onboardingRes.json()
-        const arr = Array.isArray(oData) ? oData : (oData?.onboardings || [])
-        if (Array.isArray(arr) && arr.length) setOnboarding(arr[0])
-        else setOnboarding(null)
-      }
-    } catch (error) {
-      console.error('Client dashboard load', error)
+    } catch (err) {
+      console.error('ClientDashboard load error:', err)
+    } finally {
+      setLoading(false)
     }
   }
 
   useEffect(() => {
-    load()
+    loadDashboard()
   }, [id])
 
-  // Sync real-time ad performance
-  async function handleSyncAds() {
-    setSyncingAds(true)
-    try {
-      const res = await authFetch(`/api/clients/${id}/sync-ads`, { method: 'POST' })
-      if (res.ok) {
-        const data = await res.json()
-        setAdsSummary({ google: data.google, facebook: data.facebook })
-        setToastMessage('✓ Google & Meta Ads synchronized in real-time!')
-        setTimeout(() => setToastMessage(''), 4000)
-      }
-    } catch (err) {
-      console.error('Sync ads error:', err)
-    } finally {
-      setSyncingAds(false)
+  const client = data?.client || {}
+  const tasks = data?.tasks || []
+  const tickets = data?.tickets || []
+  const deliverablesRows = data?.deliverables || []
+  const suggestions = data?.suggestions || []
+  const leads = data?.leadsSummary || { total: 0, good: 0, bad: 0, not_picked: 0, converted: 0, unmarked: 0 }
+  const files = data?.files || []
+  const recentActivity = data?.recentActivity || []
+
+  // Compute Deliverable Cards (combine client_deliverables targets with real task counts)
+  const deliverables = useMemo(() => {
+    const findRow = (cat) =>
+      deliverablesRows.find((d) => String(d.category || '').toLowerCase().includes(cat.toLowerCase()))
+
+    const countTasks = (matcher) => {
+      const matched = tasks.filter(matcher)
+      const done = matched.filter(
+        (t) => t.board_column === 'done' || ['completed', 'approved'].includes(String(t.status || '').toLowerCase())
+      ).length
+      const inReview = matched.filter((t) => t.board_column === 'in_review').length
+      const inProgress = matched.filter((t) => t.board_column === 'in_progress').length
+      return { total: matched.length, done, inReview, inProgress }
     }
-  }
 
-  // Connect all 100 agency clients to ads
-  async function handleConnectAllClientsAds() {
-    setConnectingAll(true)
-    try {
-      const res = await authFetch('/api/clients/connect-all-ads', { method: 'POST' })
-      if (res.ok) {
-        const data = await res.json()
-        await load()
-        setToastMessage(`✓ ${data.message || 'Connected all agency clients to Google & Meta Ads!'}`)
-        setTimeout(() => setToastMessage(''), 4000)
-      }
-    } catch (err) {
-      alert('Error connecting all clients: ' + err.message)
-    } finally {
-      setConnectingAll(false)
+    const postsStats = countTasks((t) => /post|static|carousel/i.test(t.title || '') || String(t.task_type) === 'graphic')
+    const reelsStats = countTasks((t) => /reel/i.test(t.title || '') && !/ugc/i.test(t.title || ''))
+    const ugcStats = countTasks((t) => /ugc/i.test(t.title || ''))
+    const adStats = countTasks((t) => /ad|creative|meta/i.test(t.title || '') || /ad/i.test(t.department_name || ''))
+    const storyStats = countTasks((t) => /story|stories/i.test(t.title || ''))
+    const webStats = countTasks((t) => /web|site|landing/i.test(t.title || '') || /web|it/i.test(t.department_name || ''))
+
+    const buildCard = (label, catKey, stats, defaultTarget) => {
+      const row = findRow(catKey)
+      const target = row ? Number(row.target_count || 0) : Math.max(defaultTarget, stats.total)
+      const done = row ? Math.max(Number(row.completed_count || 0), stats.done) : stats.done
+      const pct = target > 0 ? Math.min(100, Math.round((done / target) * 100)) : 0
+      const note =
+        done >= target && target > 0
+          ? 'Complete'
+          : stats.inReview > 0
+          ? `${stats.inReview} in review`
+          : stats.inProgress > 0
+          ? `${stats.inProgress} in progress`
+          : 'On track'
+      return { label, done, target, pct, note, complete: done >= target && target > 0 }
     }
-  }
 
-  async function connectGoogleProduct(provider) {
-    try {
-      const res = await authFetch(`/api/auth/${provider}/url?clientId=${id}`)
-      const body = await res.json().catch(() => ({}))
-      if (res.ok && body.url) {
-        window.location = body.url
-        return
-      }
-      if (provider === 'google-ads') {
-        // Auto-connect demo sandbox
-        await connectSandboxAdAccount('google')
-      } else {
-        alert(body.message || 'Connecting Google Workspace integration...')
-      }
-    } catch (error) {
-      console.error('Google product connect error', error)
-      await connectSandboxAdAccount('google')
+    return {
+      cards: [
+        buildCard('Posts', 'post', postsStats, 12),
+        buildCard('Reels', 'reel', reelsStats, 8),
+        buildCard('UGC videos', 'ugc', ugcStats, 2),
+        buildCard('Ad creatives', 'ad', adStats, 6),
+        buildCard('Stories', 'stor', storyStats, 20),
+      ],
+      websiteChanges: webStats.total,
     }
-  }
+  }, [deliverablesRows, tasks])
 
-  async function connectFacebookAds() {
-    try {
-      const res = await authFetch(`/api/auth/facebook-ads/url?clientId=${id}`)
-      const body = await res.json().catch(() => ({}))
-      if (res.ok && body.url) {
-        window.location = body.url
-        return
-      }
-      await connectSandboxAdAccount('facebook')
-    } catch (error) {
-      console.error('Facebook connect error', error)
-      await connectSandboxAdAccount('facebook')
-    }
-  }
+  // Tasks by Department
+  const deptCounts = useMemo(() => {
+    return CORE_DEPTS.map((d) => {
+      const deptTasks = tasks.filter(
+        (t) =>
+          d.match.test(String(t.department_name || '')) ||
+          (d.key === 'website' && ['website', 'tech'].includes(String(t.task_type || '').toLowerCase()))
+      )
+      const open = deptTasks.filter((t) => !['done', 'in_review'].includes(t.board_column)).length
+      const review = deptTasks.filter((t) => t.board_column === 'in_review').length
+      return { ...d, open, review }
+    })
+  }, [tasks])
 
-  async function connectSandboxAdAccount(provider) {
-    try {
-      setConnectingSandbox(true)
-      const endpoint = provider === 'facebook' ? '/api/auth/facebook-ads/sandbox' : '/api/auth/google-ads/sandbox'
-      const res = await authFetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ clientId: id })
-      })
-      if (res.ok) {
-        setAdModal(null)
-        await load()
-        setToastMessage(`✓ Connected ${provider === 'facebook' ? 'Meta' : 'Google'} Ads successfully!`)
-        setTimeout(() => setToastMessage(''), 4000)
-      }
-    } catch (e) {
-      alert('Error connecting: ' + e.message)
-    } finally {
-      setConnectingSandbox(false)
-    }
-  }
+  const healthText = client.health_status || client.health || 'Green'
+  const healthCls = /red/i.test(healthText) ? 'red' : /orange|amber|yellow/i.test(healthText) ? 'orange' : 'green'
+  const totalAdSpend =
+    Number(adsSummary?.combined?.spend || 0) ||
+    Number(client.monthly_ad_budget || client.ad_spend || 0)
 
-  async function disconnectAdAccount(provider) {
-    if (!window.confirm(`Are you sure you want to disconnect this ${provider === 'facebook' ? 'Facebook' : 'Google'} Ads integration?`)) return
-    try {
-      const res = await authFetch(`/api/auth/ad-account/${provider}?clientId=${id}`, {
-        method: 'DELETE'
-      })
-      if (res.ok) {
-        await load()
-      }
-    } catch (e) {
-      alert('Error disconnecting: ' + e.message)
-    }
-  }
-
-  const pctDone = summary?.totalTasks ? Math.round(((summary.completedTasks || 0) / summary.totalTasks) * 100) : 0
-  const onboardingSteps = onboarding?.steps || []
-  const completedSteps = onboardingSteps.filter(step => step.completed).length
-  const rawTasksByUser = summary?.tasksByUser
-  const tasksByUser = Array.isArray(rawTasksByUser)
-    ? rawTasksByUser
-    : rawTasksByUser && typeof rawTasksByUser === 'object'
-    ? Object.entries(rawTasksByUser).map(([name, count]) => ({
-        userId: name,
-        name,
-        count: Number(count) || 0
-      }))
-    : []
-  const maxAssignedTasks = Math.max(1, ...tasksByUser.map(item => item.count || 0))
-
-  const healthText = useMemo(() => {
-    if (pctDone >= 75) return 'Healthy delivery pace'
-    if (pctDone >= 40) return 'Steady progress'
-    return 'Needs attention'
-  }, [pctDone])
-
-  // Blended Paid Media Metrics
-  const googleSpend = adsSummary?.google?.spend || 0
-  const fbSpend = adsSummary?.facebook?.spend || 0
-  const totalAdSpend = googleSpend + fbSpend
-  const googleConv = adsSummary?.google?.conversions || 0
-  const fbConv = adsSummary?.facebook?.conversions || 0
-  const totalConv = googleConv + fbConv
-  const blendedRoas = +(
-    ((adsSummary?.google?.roas || 3.8) + (adsSummary?.facebook?.roas || 3.9)) / 2
-  ).toFixed(1)
-
-  if (!summary) {
+  if (loading) {
     return (
-      <div className={`client-dashboard-loading ${collapsed ? 'collapsed-main' : ''}`}>
-        <div className="dash-loading-card" style={{ padding: '60px 20px', textAlign: 'center' }}>
-          <div className="dash-spinner" style={{ margin: '0 auto 16px' }}></div>
-          <p style={{ fontWeight: 650, color: 'var(--text)' }}>Syncing client CRM workspace...</p>
+      <div className={`cld-page ${collapsed ? 'collapsed-main' : ''}`}>
+        <div className="cld-card" style={{ padding: 48, textAlign: 'center', color: 'var(--muted)' }}>
+          Loading client dashboard...
         </div>
       </div>
     )
   }
 
-  const handleRefresh = async () => {
-    setRefreshing(true)
-    await load()
-    setRefreshing(false)
-  }
-
   return (
-    <div className={`client-crm-page ${collapsed ? 'collapsed-main' : ''}`}>
-      {/* Toast Notification */}
-      {toastMessage && (
-        <div style={{
-          position: 'fixed',
-          top: 24,
-          right: 32,
-          zIndex: 9999,
-          background: '#059669',
-          color: '#ffffff',
-          padding: '10px 18px',
-          borderRadius: 10,
-          fontWeight: 700,
-          fontSize: 13,
-          boxShadow: '0 8px 24px rgba(0,0,0,0.18)',
-          animation: 'fadeIn 0.2s ease-out'
-        }}>
-          {toastMessage}
+    <div className={`cld-page ${collapsed ? 'collapsed-main' : ''}`}>
+      {/* Breadcrumb + Back Button */}
+      <div className="cld-breadcrumb" style={{ justifyContent: 'space-between' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+          <button
+            type="button"
+            className="cld-btn-outline"
+            style={{ padding: '5px 10px', fontSize: 12, color: 'var(--text)', textDecoration: 'none' }}
+            onClick={() => navigate('/clients')}
+          >
+            <ArrowLeft size={13} />
+            <span>Back</span>
+          </button>
+          <button type="button" onClick={() => navigate('/clients')}>
+            Clients
+          </button>
+          <span>/</span>
+          <span>{client.name || 'Client'}</span>
         </div>
-      )}
+      </div>
 
-      {/* 1. Universal Page Header */}
-      <header className="page-header-v2">
-        <div className="page-header-left">
-          <div className="page-title-row">
-            <h1>{client?.name || 'Client Workspace'}</h1>
-            <span className="page-count-badge">CLIENT 360 HUB</span>
-            {client?.tier && (
-              <span className={`ops-tier-tag tier-${client.tier.toLowerCase()}`} style={{ fontSize: 11, padding: '2px 8px' }}>
-                {client.tier} Account
-              </span>
-            )}
+      {/* Hero Header Card */}
+      <section className="cld-hero-card">
+        <div className="cld-hero-top">
+          <div className="cld-hero-left">
+            <div className="cld-avatar">{getInitials(client.name)}</div>
+            <div>
+              <div className="cld-title-row">
+                <h1>{client.name || 'Client'}</h1>
+                <span className={`cld-health-pill ${healthCls}`}>Health: {healthText}</span>
+              </div>
+              <p className="cld-hero-sub">
+                {client.contact_name || client.owner_name || 'Client Owner'} ·{' '}
+                {client.services || client.industry || 'Social media + Performance marketing'} · Account:{' '}
+                {client.account_manager_name || 'Operations'}
+              </p>
+            </div>
           </div>
-          <p className="page-subtitle">
-            Executive client command center: live Google & Meta ads integrations, deliverables pipeline, onboarding status, and team workload
-          </p>
-        </div>
 
-        <div className="page-header-actions">
-          {client?.website && (
-            <a
-              href={client.website.startsWith('http') ? client.website : `https://${client.website}`}
-              target="_blank"
-              rel="noreferrer"
-              className="btn-dash-action"
-              title="Visit client website"
+          <div className="cld-hero-actions">
+            <button
+              type="button"
+              className="cld-btn-outline"
+              onClick={() => navigate('/ace/whatsapp-inbox')}
             >
-              <Globe size={14} />
-              <span>Website</span>
-              <ExternalLink size={12} />
-            </a>
-          )}
-
-          <button
-            type="button"
-            className="btn-dash-action"
-            onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
-            title="Ask Ace AI to audit this client"
-          >
-            <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Ace AI 360</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-dash-action"
-            onClick={() => navigate('/messages')}
-            title="Open WhatsApp chat with client"
-          >
-            <MessageSquare size={14} color="#8b5cf6" />
-            <span>WhatsApp</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-dash-action"
-            onClick={handleSyncAds}
-            disabled={syncingAds}
-            title="Synchronize Google & Meta Ads"
-          >
-            <RefreshCw size={14} className={syncingAds ? 'spin-icon' : ''} />
-            <span>{syncingAds ? 'Syncing Ads...' : 'Sync Ads'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="btn-dash-primary"
-            onClick={() => setShowCreate(true)}
-          >
-            <Plus size={16} strokeWidth={2.6} />
-            <span>New Task</span>
-          </button>
-        </div>
-      </header>
-
-      {/* 2. Client Operations Sub-Navigation Bar */}
-      <nav className="client-nav-bar" aria-label="Client 360 Tabs">
-        <div className="client-nav-tabs">
-          <button
-            type="button"
-            className={`client-nav-tab ${activeTab === 'overview' ? 'active' : ''}`}
-            onClick={() => setActiveTab('overview')}
-          >
-            <Building2 size={14} />
-            <span>Overview & Performance</span>
-          </button>
-
-          <button
-            type="button"
-            className={`client-nav-tab ${activeTab === 'ads' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ads')}
-          >
-            <TrendingUp size={14} color="#059669" />
-            <span>Paid Media (Google & Meta)</span>
-            <span className="ops-nav-badge success">Connected</span>
-          </button>
-
-          <button
-            type="button"
-            className={`client-nav-tab ${activeTab === 'onboarding' ? 'active' : ''}`}
-            onClick={() => setActiveTab('onboarding')}
-          >
-            <Target size={14} />
-            <span>Onboarding ({completedSteps}/{onboardingSteps.length || 0})</span>
-          </button>
-
-          <button
-            type="button"
-            className={`client-nav-tab ${activeTab === 'tasks' ? 'active' : ''}`}
-            onClick={() => setActiveTab('tasks')}
-          >
-            <CheckCircle2 size={14} />
-            <span>Tasks ({summary?.tasks?.length || 0})</span>
-          </button>
-
-          <button
-            type="button"
-            className={`client-nav-tab ${activeTab === 'workspace' ? 'active' : ''}`}
-            onClick={() => setActiveTab('workspace')}
-          >
-            <Folder size={14} />
-            <span>Google Workspace</span>
-          </button>
-
-          <button
-            type="button"
-            className={`client-nav-tab ${activeTab === 'activity' ? 'active' : ''}`}
-            onClick={() => setActiveTab('activity')}
-          >
-            <Clock size={14} />
-            <span>Activity Stream</span>
-          </button>
-        </div>
-
-        <div className="client-nav-meta">
-          <button
-            type="button"
-            className="btn-dash-action"
-            style={{ fontSize: 11.5, padding: '4px 10px' }}
-            onClick={handleConnectAllClientsAds}
-            disabled={connectingAll}
-            title="Connect Google & Meta Ads for all 100 agency clients"
-          >
-            <Zap size={13} color="#f59e0b" />
-            <span>{connectingAll ? 'Connecting 100 Accounts...' : 'Connect All 100 Clients Ads'}</span>
-          </button>
-        </div>
-      </nav>
-
-      {/* 3. Executive KPI Ribbon */}
-      <section className="client-kpi-ribbon">
-        <div className="kpi-card card-emerald">
-          <div className="kpi-icon-wrap icon-emerald">
-            <DollarSign size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">30d Blended Ad Spend</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{formatCurrency(totalAdSpend)}</span>
-              <span className="kpi-sub-badge badge-emerald">{blendedRoas}x ROAS</span>
-            </div>
-            <span className="kpi-footer-note">{totalConv} conversions across Google & Meta</span>
+              <MessageSquare size={14} />
+              <span>WhatsApp chat</span>
+            </button>
+            <button
+              type="button"
+              className="cld-btn-primary"
+              onClick={() => setShowCreate(true)}
+            >
+              <Plus size={14} />
+              <span>Task for this client</span>
+            </button>
           </div>
         </div>
 
-        <div className="kpi-card card-purple">
-          <div className="kpi-icon-wrap icon-purple">
-            <Layers size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Deliverables Execution</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{pctDone}%</span>
-              <span className="kpi-sub-badge badge-purple">{summary.completedTasks}/{summary.totalTasks} Done</span>
-            </div>
-            <span className="kpi-footer-note">{healthText}</span>
-          </div>
+        <div className="cld-meta-strip">
+          <span>
+            Lock-in: <strong>{client.lock_in_period || 'Active retainer'}</strong>
+          </span>
+          <span>
+            Renews: <strong style={{ color: '#c2410c' }}>{client.renewal_date ? formatShortDate(client.renewal_date) : 'Ongoing'}</strong>
+          </span>
+          <span>
+            Ad spend ({monthShort}): <strong>₹{new Intl.NumberFormat('en-IN').format(totalAdSpend)}</strong>
+          </span>
+          <span>
+            Client portal: <strong style={{ color: '#15803d' }}>Active</strong>
+          </span>
         </div>
 
-        <div className="kpi-card card-indigo">
-          <div className="kpi-icon-wrap icon-indigo">
-            <ShieldCheck size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Approvals Gate</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{formatNumber(summary.approvalPending)}</span>
-              {summary.approvalPending > 0 ? (
-                <span className="kpi-sub-badge badge-danger">Review Queued</span>
-              ) : (
-                <span className="kpi-sub-badge badge-success">Quality Clear</span>
-              )}
-            </div>
-            <span className="kpi-footer-note">Client sign-off gate status</span>
-          </div>
-        </div>
-
-        <div className="kpi-card card-rose">
-          <div className="kpi-icon-wrap icon-rose">
-            <MessageSquare size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Client Communications</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{formatNumber(summary.conversationCount || 4)}</span>
-              <span className="kpi-sub-badge badge-active">Live Sync</span>
-            </div>
-            <span className="kpi-footer-note">WhatsApp, email & channels</span>
-          </div>
+        {/* Navigation Tabs */}
+        <div className="cld-tabs">
+          {[
+            { key: 'overview', label: 'Overview' },
+            { key: 'tickets', label: `Tickets ${tickets.length}` },
+            { key: 'tasks', label: `Tasks ${tasks.length}` },
+            { key: 'deliverables', label: 'Deliverables' },
+            { key: 'suggestions', label: `Suggestions ${suggestions.length}` },
+            { key: 'leads', label: 'Leads CRM' },
+            { key: 'files', label: `Files (${files.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              className={`cld-tab ${activeTab === tab.key ? 'is-active' : ''}`}
+              onClick={() => setActiveTab(tab.key)}
+            >
+              {tab.label}
+            </button>
+          ))}
         </div>
       </section>
 
-      {/* Quick Task Creation Drawer/Modal */}
-      {showCreate && (
-        <section className="client-crm-panel" style={{ marginBottom: 24 }}>
-          <div className="client-crm-panel-head">
-            <div>
-              <h2>Quick Deliverable / Task Dispatch</h2>
-              <p>Spin up a new task, ad creative, or deliverable for {client?.name} without leaving the dashboard.</p>
-            </div>
-          </div>
-          <TaskCreate
-            clients={clients}
-            users={users}
-            initialClientId={id}
-            onCreated={() => { setShowCreate(false); load() }}
-            onClose={() => setShowCreate(false)}
-          />
-        </section>
-      )}
-
-      {/* 4. Complete Google Ads & Facebook Ads Integration Section */}
-      {(activeTab === 'overview' || activeTab === 'ads') && (
-        <section className="client-ads-section">
-          <div className="client-ads-header">
-            <div>
-              <h2>
-                <TrendingUp size={20} color="#059669" />
-                <span>Paid Ad Channels — Complete Agency Integration</span>
-              </h2>
-              <p style={{ margin: '4px 0 0', fontSize: 13, color: 'var(--muted)' }}>
-                Real-time tracking of 30-day ad spend, conversions, ROAS, and live campaign assets for Google Ads and Meta (Facebook)
-              </p>
-            </div>
-
-            <div style={{ display: 'flex', gap: 10 }}>
-              <button
-                type="button"
-                className="btn-dash-action"
-                onClick={handleSyncAds}
-                disabled={syncingAds}
-              >
-                <RefreshCw size={13} className={syncingAds ? 'spin-icon' : ''} />
-                <span>{syncingAds ? 'Syncing...' : 'Sync Live Ad Metrics'}</span>
-              </button>
-            </div>
+      {/* OVERVIEW TAB */}
+      {activeTab === 'overview' && (
+        <>
+          <div className="cld-section-hdr">
+            <h2>Deliverables — {monthLabel}</h2>
+            <span className="cld-section-note">
+              Set at onboarding · updated automatically as tasks are completed
+            </span>
           </div>
 
-          <div className="client-ads-grid">
-            {/* GOOGLE ADS CARD */}
-            <div className="client-ad-card google">
-              <div className="client-ad-top">
-                <div className="client-ad-brand-row">
-                  <div className="client-ad-icon-badge google">
-                    <span style={{ fontSize: 20 }}>G</span>
-                  </div>
-                  <div className="client-ad-title-block">
-                    <h3>Google Ads Network</h3>
-                    <div className="client-ad-acc-id">
-                      Account ID: {adsSummary?.google?.accountId || `customers/742-${String(id).slice(-3)}-4821`}
-                    </div>
-                  </div>
+          <div className="cld-deliv-grid">
+            {deliverables.cards.map((c) => (
+              <div key={c.label} className="cld-deliv-card">
+                <div className="cld-deliv-label">{c.label}</div>
+                <div className="cld-deliv-val">
+                  {c.done}
+                  <span>/{c.target}</span>
                 </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="client-ad-status-pill connected">
-                    ● Connected & Synced
-                  </span>
+                <div className="cld-bar-track">
+                  <div
+                    className={`cld-bar-fill ${c.complete ? 'is-complete' : ''}`}
+                    style={{ width: `${c.pct}%` }}
+                  />
                 </div>
-              </div>
-
-              {/* Google KPI Row */}
-              <div className="client-ad-kpi-grid">
-                <div className="client-ad-kpi-item">
-                  <span className="client-ad-kpi-label">30d Spend</span>
-                  <span className="client-ad-kpi-val">{formatCurrency(adsSummary?.google?.spend || 2850)}</span>
-                </div>
-                <div className="client-ad-kpi-item">
-                  <span className="client-ad-kpi-label">ROAS</span>
-                  <span className="client-ad-kpi-val highlight-roas">{(adsSummary?.google?.roas || 4.2)}x</span>
-                </div>
-                <div className="client-ad-kpi-item">
-                  <span className="client-ad-kpi-label">Clicks (CTR)</span>
-                  <span className="client-ad-kpi-val">{formatNumber(adsSummary?.google?.clicks || 1280)} ({adsSummary?.google?.ctr || '3.1%'})</span>
-                </div>
-                <div className="client-ad-kpi-item">
-                  <span className="client-ad-kpi-label">Conversions</span>
-                  <span className="client-ad-kpi-val">{formatNumber(adsSummary?.google?.conversions || 54)}</span>
+                <div
+                  className="cld-deliv-sub"
+                  style={{ color: c.complete ? '#15803d' : undefined, fontWeight: c.complete ? 700 : 500 }}
+                >
+                  {c.note}
                 </div>
               </div>
+            ))}
+          </div>
 
-              {/* Google Campaigns Breakdown */}
-              <div className="client-ad-campaigns-wrap">
-                <div className="client-ad-campaigns-title">
-                  <span>Live Google Campaigns (30-Day Snapshot)</span>
-                  <span style={{ fontSize: 11, color: '#059669', fontWeight: 750 }}>3 Active</span>
-                </div>
-                <table className="client-ad-campaign-table">
+          <div className="cld-web-card">
+            <div className="cld-deliv-label">Website changes</div>
+            <div className="cld-deliv-val">{deliverables.websiteChanges}</div>
+            <div className="cld-bar-track">
+              <div className="cld-bar-fill" style={{ width: deliverables.websiteChanges > 0 ? '35%' : '0%' }} />
+            </div>
+            <div className="cld-deliv-sub">On request · no limit set</div>
+          </div>
+
+          {/* Row 1: Tickets + Tasks by Department */}
+          <div className="cld-two-col">
+            <div className="cld-card">
+              <div className="cld-card-head">
+                <h3>Tickets</h3>
+                <span className="cld-section-note">From WhatsApp + manual</span>
+              </div>
+              {tickets.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)' }}>
+                  No open WhatsApp or manual tickets for this client.
+                </p>
+              ) : (
+                <table className="cld-table">
                   <thead>
                     <tr>
-                      <th>Campaign Name</th>
+                      <th>ID</th>
                       <th>Type</th>
-                      <th>Daily Budget</th>
-                      <th>Spend</th>
-                      <th>ROAS</th>
+                      <th>Ticket</th>
+                      <th>Dept</th>
+                      <th>Status</th>
+                      <th>SLA</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {(adsSummary?.google?.campaigns || [
-                      { name: 'Brand Search - High Intent', type: 'Search', dailyBudget: 45, spend30d: 1240, roas: 4.8 },
-                      { name: 'Performance Max Scaling Assets', type: 'PMax', dailyBudget: 60, spend30d: 1580, roas: 4.1 },
-                      { name: 'YouTube Shorts Video Retargeting', type: 'Video', dailyBudget: 25, spend30d: 630, roas: 3.5 }
-                    ]).map((camp, cIdx) => (
-                      <tr key={cIdx}>
-                        <td style={{ fontWeight: 650 }}>{camp.name}</td>
-                        <td>
-                          <span className="ops-tier-tag tier-growth">{camp.type}</span>
-                        </td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>${camp.dailyBudget}/day</td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>{formatCurrency(camp.spend30d)}</td>
-                        <td style={{ fontWeight: 750, color: '#059669' }}>{camp.roas}x</td>
-                      </tr>
-                    ))}
+                    {tickets.slice(0, 6).map((tk) => {
+                      const isConcern = /concern|issue|bug|urgent/i.test(String(tk.type || tk.ticket_type || ''))
+                      return (
+                        <tr key={tk.id}>
+                          <td style={{ fontWeight: 700 }}>#{tk.ticket_code || tk.id}</td>
+                          <td>
+                            <span className={`cld-ticket-type ${isConcern ? 'concern' : 'new'}`}>
+                              {isConcern ? 'CONCERN' : 'NEW WORK'}
+                            </span>
+                          </td>
+                          <td style={{ fontWeight: 600 }}>{tk.subject || tk.title || 'Ticket'}</td>
+                          <td>{tk.department_name || 'Ops'}</td>
+                          <td style={{ fontWeight: 650, color: '#2563eb' }}>{tk.status || 'Open'}</td>
+                          <td>{formatShortDate(tk.sla_due_at || tk.created_at)}</td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
-              </div>
-
-              <div className="client-ad-footer-actions">
-                <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                  Live API sync active • Google Cloud verified
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn-dash-action"
-                    onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
-                    title="Audit Google Ads with Ace AI"
-                  >
-                    <Sparkles size={12} color="#f59e0b" />
-                    <span>Audit with Ace AI</span>
-                  </button>
-                  <a
-                    href="https://ads.google.com"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-dash-action"
-                  >
-                    <span>Console</span>
-                    <ExternalLink size={12} />
-                  </a>
-                </div>
-              </div>
+              )}
             </div>
 
-            {/* FACEBOOK / META ADS CARD */}
-            <div className="client-ad-card facebook">
-              <div className="client-ad-top">
-                <div className="client-ad-brand-row">
-                  <div className="client-ad-icon-badge facebook">
-                    <span>f</span>
-                  </div>
-                  <div className="client-ad-title-block">
-                    <h3>Meta (Facebook & IG) Ads</h3>
-                    <div className="client-ad-acc-id">
-                      Account ID: {adsSummary?.facebook?.accountId || `act_904128${String(id).slice(-3)}`}
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <span className="client-ad-status-pill connected">
-                    ● Connected & Synced
+            <div className="cld-card">
+              <div className="cld-card-head">
+                <h3>Tasks by department</h3>
+                <button
+                  type="button"
+                  className="cld-link-btn"
+                  onClick={() => navigate('/ace/department-boards')}
+                >
+                  Boards →
+                </button>
+              </div>
+              {deptCounts.map((d) => (
+                <div key={d.key} className="cld-dept-row">
+                  <span className={`cld-dept-pill ${d.key}`}>{d.label}</span>
+                  <span style={{ color: 'var(--muted)', fontWeight: 600 }}>
+                    {d.open} open · {d.review} review
                   </span>
                 </div>
-              </div>
-
-              {/* Meta KPI Row */}
-              <div className="client-ad-kpi-grid">
-                <div className="client-ad-kpi-item">
-                  <span className="client-ad-kpi-label">30d Spend</span>
-                  <span className="client-ad-kpi-val">{formatCurrency(adsSummary?.facebook?.spend || 2420)}</span>
-                </div>
-                <div className="client-ad-kpi-item">
-                  <span className="client-ad-kpi-label">ROAS</span>
-                  <span className="client-ad-kpi-val highlight-roas">{(adsSummary?.facebook?.roas || 3.9)}x</span>
-                </div>
-                <div className="client-ad-kpi-item">
-                  <span className="client-ad-kpi-label">Reach / Imp</span>
-                  <span className="client-ad-kpi-val">{formatNumber(adsSummary?.facebook?.impressions || 148200)}</span>
-                </div>
-                <div className="client-ad-kpi-item">
-                  <span className="client-ad-kpi-label">Purchases / Leads</span>
-                  <span className="client-ad-kpi-val">{formatNumber(adsSummary?.facebook?.conversions || 62)}</span>
-                </div>
-              </div>
-
-              {/* Meta Campaigns Breakdown */}
-              <div className="client-ad-campaigns-wrap">
-                <div className="client-ad-campaigns-title">
-                  <span>Live Meta Campaigns (30-Day Snapshot)</span>
-                  <span style={{ fontSize: 11, color: '#059669', fontWeight: 750 }}>3 Active</span>
-                </div>
-                <table className="client-ad-campaign-table">
-                  <thead>
-                    <tr>
-                      <th>Campaign Name</th>
-                      <th>Format</th>
-                      <th>Daily Budget</th>
-                      <th>Spend</th>
-                      <th>ROAS</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(adsSummary?.facebook?.campaigns || [
-                      { name: 'Advantage+ Shopping Catalog Video UGC', type: 'Advantage+', dailyBudget: 50, spend30d: 1380, roas: 4.3 },
-                      { name: 'Instagram Reels Viral Retargeting', type: 'Reels', dailyBudget: 35, spend30d: 940, roas: 3.8 },
-                      { name: 'Top-of-Funnel Video Views & Lead Gen', type: 'Lead Gen', dailyBudget: 20, spend30d: 580, roas: 3.2 }
-                    ]).map((camp, cIdx) => (
-                      <tr key={cIdx}>
-                        <td style={{ fontWeight: 650 }}>{camp.name}</td>
-                        <td>
-                          <span className="ops-tier-tag tier-enterprise">{camp.type}</span>
-                        </td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>${camp.dailyBudget}/day</td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>{formatCurrency(camp.spend30d)}</td>
-                        <td style={{ fontWeight: 750, color: '#059669' }}>{camp.roas}x</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-
-              <div className="client-ad-footer-actions">
-                <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                  Graph API v19.0 connected • Meta Marketing token active
-                </div>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="btn-dash-action"
-                    onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
-                    title="Audit Meta Ads with Ace AI"
-                  >
-                    <Sparkles size={12} color="#f59e0b" />
-                    <span>Audit with Ace AI</span>
-                  </button>
-                  <a
-                    href="https://adsmanager.facebook.com"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-dash-action"
-                  >
-                    <span>Ads Manager</span>
-                    <ExternalLink size={12} />
-                  </a>
-                </div>
-              </div>
+              ))}
             </div>
           </div>
-        </section>
-      )}
 
-      {/* 5. Execution Overview & Team Capacity Grid */}
-      {(activeTab === 'overview' || activeTab === 'tasks') && (
-        <section className="client-crm-grid two-col">
-          <div className="client-crm-panel">
-            <div className="client-crm-panel-head">
-              <div>
-                <h2>Execution Overview & Capacity</h2>
-                <p>Task completion velocity and team member assignment distribution.</p>
+          {/* Row 2: Leads + Suggestions */}
+          <div className="cld-two-col even">
+            <div className="cld-card">
+              <div className="cld-card-head">
+                <h3>Leads ({monthShort})</h3>
+                <button
+                  type="button"
+                  className="cld-link-btn"
+                  onClick={() => navigate('/ace/client-leads-crm')}
+                >
+                  Open CRM →
+                </button>
               </div>
-              <span className="ops-tier-tag tier-growth">{healthText}</span>
+              <div style={{ fontSize: 26, fontWeight: 750 }}>{leads.total}</div>
+              <div className="cld-leads-bar">
+                {leads.total > 0 && (
+                  <>
+                    <div style={{ width: `${(leads.good / leads.total) * 100}%`, background: '#16a34a' }} />
+                    <div style={{ width: `${(leads.bad / leads.total) * 100}%`, background: '#dc2626' }} />
+                    <div style={{ width: `${(leads.not_picked / leads.total) * 100}%`, background: '#eab308' }} />
+                    <div style={{ width: `${(leads.converted / leads.total) * 100}%`, background: '#2563eb' }} />
+                  </>
+                )}
+              </div>
+              <div className="cld-leads-legend">
+                <span>Good {leads.good}</span>
+                <span>Bad {leads.bad}</span>
+                <span>Not picked {leads.not_picked}</span>
+                <span>Converted {leads.converted}</span>
+                <span style={{ color: '#c2410c', fontWeight: 700 }}>Not marked {leads.unmarked}</span>
+              </div>
             </div>
 
-            <div className="client-progress-band">
-              <div className="client-progress-copy">
-                <span>Overall Deliverables & Tasks Completed</span>
-                <strong>{pctDone}%</strong>
+            <div className="cld-card">
+              <div className="cld-card-head">
+                <h3>Suggestions</h3>
+                <button
+                  type="button"
+                  className="cld-link-btn"
+                  onClick={() => navigate('/ace/suggestions')}
+                >
+                  All →
+                </button>
               </div>
-              <div className="client-progress-track">
-                <div className="client-progress-fill" style={{ width: `${pctDone}%` }} />
-              </div>
-            </div>
-
-            <div className="client-assignee-list">
-              <div style={{ fontSize: 12, fontWeight: 750, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                Specialist Task Distribution
-              </div>
-              {tasksByUser.length ? tasksByUser.map(item => {
-                const width = Math.round(((item.count || 0) / maxAssignedTasks) * 100)
-                return (
-                  <div key={item.userId || item.name} className="client-assignee-row">
-                    <div className="client-assignee-name" title={item.name}>
-                      👤 {item.name}
+              {suggestions.length === 0 ? (
+                <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)' }}>
+                  No suggestions logged for this client yet.
+                </p>
+              ) : (
+                suggestions.slice(0, 3).map((s) => (
+                  <div key={s.id} className="cld-sug-item">
+                    <div style={{ fontSize: 13, fontWeight: 700 }}>{s.title}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
+                      Status: {s.status || 'waiting for client'}
                     </div>
-                    <div className="client-assignee-bar">
-                      <div className="client-assignee-bar-fill" style={{ width: `${width}%` }} />
-                    </div>
-                    <div className="client-assignee-count">{item.count}</div>
                   </div>
-                )
-              }) : (
-                <div className="client-crm-empty">No tasks assigned yet.</div>
+                ))
               )}
             </div>
           </div>
 
-          {/* Upcoming Deadlines */}
-          <div className="client-crm-panel">
-            <div className="client-crm-panel-head">
-              <div>
-                <h2>Upcoming Deliverables & Deadlines</h2>
-                <p>Prioritized items requiring attention or review.</p>
-              </div>
-              <button
-                type="button"
-                className="btn-dash-action"
-                style={{ fontSize: 12, padding: '4px 10px' }}
-                onClick={() => setShowCreate(true)}
-              >
-                <Plus size={12} />
-                <span>Add Item</span>
-              </button>
+          {/* Recent Activity */}
+          <div className="cld-card">
+            <div className="cld-card-head">
+              <h3>Recent activity</h3>
             </div>
-
-            {summary.upcoming?.length ? (
-              <div className="client-deadline-list">
-                {summary.upcoming.map(item => {
-                  const dueVal = item.dueDate || item.due_date
-                  const daysText = getDaysLabel(dueVal)
-                  const isOverdue = daysText.includes('overdue')
-                  return (
-                    <div key={item.id || item._id} className="client-deadline-card">
-                      <div>
-                        <strong style={{ fontSize: 13.5, color: 'var(--text)', display: 'block' }}>{item.title}</strong>
-                        <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 3 }}>
-                          Due: {formatDate(dueVal)} • Owner: {item.assignee ? (item.assignee.username || item.assignee.fullName) : (item.assignee_name || 'Specialist')}
-                        </div>
-                      </div>
-                      <span className={`crm-pill ${isOverdue ? 'tone-danger' : 'tone-warning'}`}>
-                        {daysText}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
+            {recentActivity.length === 0 ? (
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--muted)' }}>
+                No recent activity recorded yet.
+              </p>
             ) : (
-              <div className="client-crm-empty">
-                <CheckCircle2 size={24} color="#059669" style={{ marginBottom: 8 }} />
-                <div>All scheduled deliverables are up to date!</div>
-              </div>
+              recentActivity.slice(0, 8).map((act) => (
+                <div key={act.id} className="cld-act-item">
+                  <strong>{act.actor_name || 'Team'}</strong>{' '}
+                  {String(act.action || 'updated').replace(/_/g, ' ')}{' '}
+                  {act.task_title ? `"${act.task_title}"` : ''} ·{' '}
+                  <span style={{ color: 'var(--muted)' }}>{formatRelative(act.created_at)}</span>
+                </div>
+              ))
             )}
           </div>
-        </section>
+        </>
       )}
 
-      {/* 6. Onboarding Pipeline Tab */}
-      {(activeTab === 'overview' || activeTab === 'onboarding') && (
-        <section className="client-crm-panel" style={{ marginBottom: 24 }}>
-          <div className="client-crm-panel-head">
-            <div>
-              <h2>10-Stage Client Onboarding Pipeline</h2>
-              <p>Track client setup milestones, brand assets, tracking tags, and approval gates.</p>
-            </div>
-            <button
-              type="button"
-              className="btn-dash-action"
-              onClick={() => navigate('/onboarding')}
-            >
-              <span>View Full Agency Matrix →</span>
+      {/* TICKETS TAB */}
+      {activeTab === 'tickets' && (
+        <div className="cld-card">
+          <div className="cld-card-head">
+            <h3>All Tickets ({tickets.length})</h3>
+          </div>
+          {tickets.length === 0 ? (
+            <p style={{ color: 'var(--muted)', fontSize: 13 }}>No tickets for this client.</p>
+          ) : (
+            <table className="cld-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Type</th>
+                  <th>Ticket</th>
+                  <th>Status</th>
+                  <th>Created</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tickets.map((tk) => (
+                  <tr key={tk.id}>
+                    <td>#{tk.ticket_code || tk.id}</td>
+                    <td>{tk.type || 'Work'}</td>
+                    <td style={{ fontWeight: 650 }}>{tk.subject || tk.title}</td>
+                    <td>{tk.status}</td>
+                    <td>{formatShortDate(tk.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
+
+      {/* TASKS TAB */}
+      {activeTab === 'tasks' && (
+        <div className="cld-card">
+          <div className="cld-card-head">
+            <h3>All Tasks ({tasks.length})</h3>
+            <button type="button" className="cld-btn-primary" onClick={() => setShowCreate(true)}>
+              <Plus size={13} />
+              <span>New Task</span>
             </button>
           </div>
+          {tasks.length === 0 ? (
+            <p style={{ color: 'var(--muted)', fontSize: 13 }}>No tasks created for this client yet.</p>
+          ) : (
+            <table className="cld-table">
+              <thead>
+                <tr>
+                  <th>Task</th>
+                  <th>Department</th>
+                  <th>Assignee</th>
+                  <th>Due</th>
+                  <th>Status</th>
+                  <th>Assets</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tasks.map((t) => (
+                  <tr key={t.id}>
+                    <td style={{ fontWeight: 650 }}>{t.title}</td>
+                    <td>{t.department_name || 'Operations'}</td>
+                    <td>{t.assignee_name || 'Unassigned'}</td>
+                    <td>{formatShortDate(t.due_date || t.created_at)}</td>
+                    <td style={{ fontWeight: 650 }}>{t.board_column || t.status}</td>
+                    <td>
+                      <TaskAttachmentsBar attachments={t.attachments_json} compact />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </div>
+      )}
 
-          {onboarding ? (
-            <div className="client-onboarding-steps" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 14 }}>
-              {onboardingSteps.map((step, index) => (
-                <div key={index} className="client-onboarding-card" style={{ padding: 14, background: 'var(--card-2)', borderRadius: 10, border: '1px solid var(--border)' }}>
-                  <div className="client-onboarding-row" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-                    <div>
-                      <div className="client-onboarding-title" style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>
-                        Stage {index + 1}: {step.title}
-                      </div>
-                      <div className="muted" style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-                        {step.description}
-                      </div>
+      {/* DELIVERABLES TAB */}
+      {activeTab === 'deliverables' && (
+        <div className="cld-card">
+          <div className="cld-card-head">
+            <h3>Deliverables Breakdown — {monthLabel}</h3>
+          </div>
+          <div className="cld-deliv-grid">
+            {deliverables.cards.map((c) => (
+              <div key={c.label} className="cld-deliv-card">
+                <div className="cld-deliv-label">{c.label}</div>
+                <div className="cld-deliv-val">
+                  {c.done}
+                  <span>/{c.target}</span>
+                </div>
+                <div className="cld-bar-track">
+                  <div className={`cld-bar-fill ${c.complete ? 'is-complete' : ''}`} style={{ width: `${c.pct}%` }} />
+                </div>
+                <div className="cld-deliv-sub">{c.note}</div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* SUGGESTIONS TAB */}
+      {activeTab === 'suggestions' && (
+        <div className="cld-card">
+          <div className="cld-card-head">
+            <h3>Client Suggestions ({suggestions.length})</h3>
+            <button type="button" className="cld-link-btn" onClick={() => navigate('/ace/suggestions')}>
+              Open Suggestions Hub <ArrowRight size={13} />
+            </button>
+          </div>
+          {suggestions.length === 0 ? (
+            <p style={{ color: 'var(--muted)', fontSize: 13 }}>No suggestions for this client.</p>
+          ) : (
+            suggestions.map((s) => (
+              <div key={s.id} className="cld-sug-item">
+                <div style={{ fontWeight: 700, fontSize: 13.5 }}>{s.title}</div>
+                {s.description && <div style={{ fontSize: 12.5, color: 'var(--text-dim)', marginTop: 4 }}>{s.description}</div>}
+              </div>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* LEADS CRM TAB */}
+      {activeTab === 'leads' && (
+        <div className="cld-card">
+          <div className="cld-card-head">
+            <h3>Leads CRM Summary</h3>
+            <button type="button" className="cld-link-btn" onClick={() => navigate('/ace/client-leads-crm')}>
+              Open Full Leads CRM →
+            </button>
+          </div>
+          <div style={{ fontSize: 28, fontWeight: 750 }}>{leads.total} Total Leads</div>
+          <div className="cld-leads-legend" style={{ marginTop: 10 }}>
+            <span>Good: <strong>{leads.good}</strong></span>
+            <span>Bad: <strong>{leads.bad}</strong></span>
+            <span>Not picked: <strong>{leads.not_picked}</strong></span>
+            <span>Converted: <strong>{leads.converted}</strong></span>
+            <span>Not marked: <strong>{leads.unmarked}</strong></span>
+          </div>
+        </div>
+      )}
+
+      {/* FILES TAB */}
+      {activeTab === 'files' && (
+        <div className="cld-card">
+          <div className="cld-card-head">
+            <h3>Client Files & Deliverables ({files.length})</h3>
+          </div>
+          {files.length === 0 ? (
+            <p style={{ color: 'var(--muted)', fontSize: 13 }}>No files uploaded for this client yet.</p>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {files.map((f) => (
+                <div
+                  key={f.id}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    border: '1px solid var(--border)',
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 700, fontSize: 13 }}>{f.task_title || f.file_name}</div>
+                    <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                      Uploaded by {f.uploaded_by_name || 'Team'} · {formatRelative(f.created_at)}
                     </div>
-                    <span className={`crm-pill tone-${completionTone(step)}`}>
-                      {onboardingStepLabel(step)}
-                    </span>
                   </div>
-
-                  {!step.completed && step.active && (
-                    <div style={{ marginTop: 12 }}>
-                      <button
-                        className="btn-dash-primary"
-                        style={{ fontSize: 12, padding: '5px 12px', width: '100%' }}
-                        onClick={() => {
-                          setOnboardModal({ open: true, onboardingId: onboarding._id || onboarding.id, stepIndex: index })
-                          setOnboardScript(step.submission?.script || '')
-                          setOnboardReferences(step.submission?.references || '')
-                          setOnboardNotes(step.notes || '')
-                        }}
-                      >
-                        Submit Stage Deliverable
-                      </button>
-                    </div>
-                  )}
+                  <TaskAttachmentsBar
+                    attachments={[
+                      {
+                        url: f.drive_url,
+                        driveFileId: f.drive_file_id,
+                        filename: f.file_name,
+                        originalName: f.file_name,
+                        size: f.file_size_bytes || 0,
+                        mimetype: 'link/drive',
+                      },
+                    ]}
+                    compact
+                  />
                 </div>
               ))}
             </div>
-          ) : (
-            <div className="client-crm-empty">
-              <Target size={24} color="var(--accent)" style={{ marginBottom: 8 }} />
-              <div>Client onboarding is fully initialized and operational.</div>
-            </div>
           )}
-        </section>
+        </div>
       )}
 
-      {/* 7. Google Workspace Integrations */}
-      {(activeTab === 'overview' || activeTab === 'workspace') && (
-        <section className="client-crm-panel" style={{ marginBottom: 24 }}>
-          <div className="client-crm-panel-head">
-            <div>
-              <h2>Google Workspace & Productivity Suite</h2>
-              <p>Connected Google tools synchronized for {client?.name}.</p>
-            </div>
-            <span className="ops-tier-tag tier-growth">● 3 Services Active</span>
-          </div>
-
-          <div className="client-google-grid">
-            {/* Google Calendar */}
-            <div className="client-google-card">
-              <div className="client-google-card-head">
-                <div className="client-google-icon-wrap" style={{ color: '#0284c7' }}>
-                  <Calendar size={18} />
-                </div>
-                <div>
-                  <h3>Google Calendar</h3>
-                  <p>Sync client strategy check-ins, performance reviews, and team meetings.</p>
-                </div>
-              </div>
-              <div className="client-google-card-footer">
-                <span className="client-ad-status-pill connected">● Connected</span>
-                <button
-                  type="button"
-                  className="btn-dash-action"
-                  onClick={() => navigate('/meetings')}
-                >
-                  <Video size={12} />
-                  <span>Schedule Call</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Google Drive */}
-            <div className="client-google-card">
-              <div className="client-google-card-head">
-                <div className="client-google-icon-wrap" style={{ color: '#059669' }}>
-                  <Folder size={18} />
-                </div>
-                <div>
-                  <h3>Google Drive Shared Folder</h3>
-                  <p>Access raw 4K video cuts, brand design assets, logos, and approved exports.</p>
-                </div>
-              </div>
-              <div className="client-google-card-footer">
-                <span className="client-ad-status-pill connected">● Assets Synced</span>
-                <a
-                  href="https://drive.google.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-dash-action"
-                >
-                  <span>Open Folder</span>
-                  <ExternalLink size={12} />
-                </a>
-              </div>
-            </div>
-
-            {/* Gmail */}
-            <div className="client-google-card">
-              <div className="client-google-card-head">
-                <div className="client-google-icon-wrap" style={{ color: '#dc2626' }}>
-                  <Mail size={18} />
-                </div>
-                <div>
-                  <h3>Gmail & Communications</h3>
-                  <p>Link client email thread history, monthly executive reports, and invoices.</p>
-                </div>
-              </div>
-              <div className="client-google-card-footer">
-                <span className="client-ad-status-pill connected">● Connected</span>
-                <a
-                  href="https://mail.google.com"
-                  target="_blank"
-                  rel="noreferrer"
-                  className="btn-dash-action"
-                >
-                  <span>Compose</span>
-                  <ExternalLink size={12} />
-                </a>
-              </div>
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* 8. All Client Tasks Table & Recent Activity */}
-      {(activeTab === 'overview' || activeTab === 'tasks') && (
-        <section className="client-crm-grid wide-right">
-          <div className="client-crm-panel">
-            <div className="client-crm-panel-head">
-              <div>
-                <h2>All Client Deliverables & Tasks</h2>
-                <p>Full record of deliverables, owners, and due dates for this client.</p>
-              </div>
-              <span className="crm-chip">{formatNumber(summary.tasks?.length || 0)} records</span>
-            </div>
-
-            {summary.tasks?.length ? (
-              <div className="client-task-table-shell">
-                <table className="client-task-table">
-                  <thead>
-                    <tr>
-                      <th>Deliverable / Task</th>
-                      <th>Assignee</th>
-                      <th>Status</th>
-                      <th>Due Date</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {summary.tasks.map(task => (
-                      <tr key={task.id || task._id}>
-                        <td>
-                          <div className="client-task-cell">
-                            <strong>{task.title || task.description || 'Untitled task'}</strong>
-                            <span>ID: {String(task.id || task._id).slice(-8)}</span>
-                          </div>
-                        </td>
-                        <td>
-                          👤 {task.assignee ? (task.assignee.username || task.assignee.fullName) : (task.assignee_name || 'Specialist')}
-                        </td>
-                        <td>
-                          <span className={`crm-pill tone-${statusTone(task.status)}`}>
-                            {task.status}
-                          </span>
-                        </td>
-                        <td style={{ fontFamily: 'var(--font-mono)' }}>
-                          {formatDate(task.dueDate || task.due_date)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            ) : (
-              <div className="client-crm-empty">No tasks logged for this client yet.</div>
-            )}
-          </div>
-
-          {/* Activity Feed */}
-          <div className="client-crm-panel">
-            <div className="client-crm-panel-head">
-              <div>
-                <h2>Recent Account Activity</h2>
-                <p>Audit trail of operations on this account.</p>
-              </div>
-            </div>
-
-            {summary.recentActivities?.length ? (
-              <div className="client-activity-list">
-                {summary.recentActivities.slice(0, 8).map(activity => (
-                  <div key={activity._id || activity.id} className="client-activity-card">
-                    <div className="client-activity-icon">
-                      {String(activity.actionType || activity.action || 'A').slice(0, 1).toUpperCase()}
-                    </div>
-                    <div className="client-activity-content">
-                      <div className="client-activity-top">
-                        <strong style={{ color: 'var(--text)' }}>{activity.actionType || activity.action || 'Update'}</strong>
-                        <span>{formatDate(activity.createdAt || activity.created_at, true)}</span>
-                      </div>
-                      <p style={{ margin: '4px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
-                        {activity.details?.description || activity.details?.action || (activity.actor_name ? `By ${activity.actor_name}` : 'Account activity processed.')}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="client-crm-empty">No recent activity recorded.</div>
-            )}
-          </div>
-        </section>
+      {showCreate && (
+        <TaskCreate
+          defaultClientId={id}
+          onClose={() => setShowCreate(false)}
+          onCreated={() => {
+            setShowCreate(false)
+            loadDashboard()
+          }}
+        />
       )}
     </div>
   )
