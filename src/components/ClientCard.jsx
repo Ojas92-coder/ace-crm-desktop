@@ -54,6 +54,22 @@ export default function ClientCard({ client, onUpdated, onEdit }) {
   const websiteUrl = normalizeUrl(client.website)
   const socialLinks = client.socialLinks || {}
 
+  async function toggleStatus(e) {
+    e.stopPropagation()
+    const nextStatus = isActive ? 'inactive' : 'active'
+    try {
+      const res = await authFetch('/api/clients/' + (client._id || client.id), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      })
+      if (!res.ok) throw new Error('Could not update status')
+      onUpdated && onUpdated()
+    } catch (err) {
+      alert(err.message || 'Status update failed')
+    }
+  }
+
   return (
     <div className="client-card">
       {/* 1. Header: Monogram Avatar, Title & Tags, Status Pill */}
@@ -69,7 +85,7 @@ export default function ClientCard({ client, onUpdated, onEdit }) {
             </h3>
             <div className="client-tags-row">
               <span className="client-industry-tag">
-                {client.industry || client.category || 'Digital Marketing'}
+                {client.industry || client.category || 'Retainer Client'}
               </span>
               {client.tier && (
                 <span className="client-tier-tag">{client.tier}</span>
@@ -79,10 +95,16 @@ export default function ClientCard({ client, onUpdated, onEdit }) {
         </div>
 
         <div className="client-card-status-col">
-          <span className={`client-status-pill ${status}`}>
+          <button
+            type="button"
+            className={`client-status-pill ${status}`}
+            onClick={isAdmin ? toggleStatus : undefined}
+            title={isAdmin ? `Click to mark ${isActive ? 'Inactive' : 'Active'}` : status}
+            style={{ border: 'none', cursor: isAdmin ? 'pointer' : 'default' }}
+          >
             <span className="status-dot" />
-            <span>{status.toUpperCase()}</span>
-          </span>
+            <span>{isActive ? 'Active' : 'Paused'}</span>
+          </button>
         </div>
       </div>
 
@@ -95,7 +117,7 @@ export default function ClientCard({ client, onUpdated, onEdit }) {
           </div>
         )}
 
-        {email ? (
+        {email && (
           <div className="client-contact-item" title={email}>
             <Mail size={13} className="contact-icon" />
             <a
@@ -105,11 +127,6 @@ export default function ClientCard({ client, onUpdated, onEdit }) {
             >
               {email}
             </a>
-          </div>
-        ) : (
-          <div className="client-contact-item muted-contact">
-            <Mail size={13} className="contact-icon" />
-            <span className="contact-text">No email configured</span>
           </div>
         )}
 
