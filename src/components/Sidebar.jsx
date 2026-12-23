@@ -75,6 +75,7 @@ export default function Sidebar({ collapsed = false, onToggle }) {
   const user = auth.getUser()
   const [unreadChatCount, setUnreadChatCount] = useState(0)
   const [myWorkCount, setMyWorkCount] = useState(0)
+  const [approvalsCount, setApprovalsCount] = useState(0)
   const [doneTodayUnseen, setDoneTodayUnseen] = useState(0)
   const [routeNotifyCounts, setRouteNotifyCounts] = useState({})
   const [escalationsCount, setEscalationsCount] = useState(0)
@@ -103,13 +104,14 @@ export default function Sidebar({ collapsed = false, onToggle }) {
     const fetchCounts = async () => {
       try {
         const todayStr = getTodayKey()
-        const [chatRes, workRes, doneRes, notifRes, escRes, salesRes] = await Promise.allSettled([
+        const [chatRes, workRes, doneRes, notifRes, escRes, salesRes, appRes] = await Promise.allSettled([
           api.get('/api/teams/status'),
           api.get('/api/tasks/my-work'),
           api.get(`/api/tasks/done-today?date=${todayStr}`),
           api.get('/api/notifications/sidebar-counts'),
           api.get('/api/escalations'),
           api.get('/api/sales/deals'),
+          api.get('/api/approvals'),
         ])
         if (mounted && chatRes.status === 'fulfilled' && typeof chatRes.value?.unreadTotal === 'number') {
           setUnreadChatCount(chatRes.value.unreadTotal)
@@ -150,6 +152,32 @@ export default function Sidebar({ collapsed = false, onToggle }) {
         if (mounted && notifRes.status === 'fulfilled' && notifRes.value?.routeCounts) {
           setRouteNotifyCounts(notifRes.value.routeCounts)
         }
+        if (mounted && appRes.status === 'fulfilled') {
+          const alist = Array.isArray(appRes.value?.approvals) ? appRes.value.approvals : []
+          const routes = Array.isArray(appRes.value?.approvalRoutes) ? appRes.value.approvalRoutes : []
+          const role = String(user?.role || '').toLowerCase()
+          const isTop = role === 'superadmin' || role === 'founder'
+          const pendingForMe = alist.filter((item) => {
+            const st = item.current_stage
+            if (!st || ['approved', 'returned', 'rejected'].includes(st)) return false
+            if (isTop) return true
+            const deptRoute =
+              routes.find(
+                (r) => item.department_id && r.departmentId && Number(r.departmentId) === Number(item.department_id)
+              ) ||
+              routes.find(
+                (r) =>
+                  item.department_name &&
+                  r.departmentName &&
+                  String(r.departmentName).trim().toLowerCase() === String(item.department_name).trim().toLowerCase()
+              )
+            const ids =
+              deptRoute?.stages?.[st] || (st === 'step_1_dept_manager' ? deptRoute?.approverHeadIds : null) || []
+            if (ids.length > 0) return ids.map(Number).includes(Number(user?.id))
+            return role === 'admin'
+          })
+          setApprovalsCount(pendingForMe.length)
+        }
       } catch {
         // ignore background polling errors
       }
@@ -177,15 +205,24 @@ export default function Sidebar({ collapsed = false, onToggle }) {
         fetchCounts()
       }
     }
+    const onApprovalsChanged = (ev) => {
+      if (typeof ev?.detail?.count === 'number') {
+        setApprovalsCount(ev.detail.count)
+      } else {
+        fetchCounts()
+      }
+    }
     window.addEventListener('ace-chat-unread-updated', onUnreadChanged)
     window.addEventListener('ace-mywork-updated', onMyWorkChanged)
     window.addEventListener('ace-donetoday-updated', onDoneTodayChanged)
+    window.addEventListener('ace-approvals-updated', onApprovalsChanged)
     return () => {
       mounted = false
       clearInterval(timer)
       window.removeEventListener('ace-chat-unread-updated', onUnreadChanged)
       window.removeEventListener('ace-mywork-updated', onMyWorkChanged)
       window.removeEventListener('ace-donetoday-updated', onDoneTodayChanged)
+      window.removeEventListener('ace-approvals-updated', onApprovalsChanged)
     }
   }, [user?.id])
   let roles = user?.roles || (user?.role ? [user.role] : [])
@@ -219,8 +256,8 @@ export default function Sidebar({ collapsed = false, onToggle }) {
       const n = Math.max(escalationsCount, Number(routeNotifyCounts['/ace/escalations'] || 0))
       return n > 0 ? { count: n, bg: '#e11d48', color: '#ffffff' } : null
     }
-    if (path === '/approvals') {
-      const n = Number(routeNotifyCounts['/approvals'] || 0)
+    if (path === '/approvals' || path === '/ace/approvals') {
+      const n = Math.max(approvalsCount, Number(routeNotifyCounts[path] || 0))
       return n > 0 ? { count: n, bg: '#f97316', color: '#ffffff' } : null
     }
     if (path === '/ace/done-today') {

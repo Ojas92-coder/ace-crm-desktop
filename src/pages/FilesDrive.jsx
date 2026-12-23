@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Folder, Lock, RefreshCw, FolderPlus } from 'lucide-react'
 import { authFetch } from '../utils/api'
+import { uploadFileToCrmDrive } from '../utils/driveUpload'
 import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
 import './files-drive.css'
 

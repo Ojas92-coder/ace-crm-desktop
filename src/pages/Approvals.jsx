@@ -1,66 +1,93 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import {
-  ShieldCheck,
-  Plus,
-  RefreshCw,
-  Sparkles,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  Building2,
-  XCircle,
-  FileCheck,
-  Search,
-  SlidersHorizontal,
-  ChevronRight
-} from 'lucide-react'
+import { RefreshCw, Film, Image as ImageIcon, EyeOff, Eye, ShieldCheck, X } from 'lucide-react'
 import { authFetch } from '../utils/api'
-import ApprovalCard from '../components/ApprovalCard'
-import AddApprovalForm from '../components/AddApprovalForm'
 import auth from '../utils/auth'
-import './approvals.css'
-import '../components/dashboard.css'
+import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
+import './creative-approvals.css'
 
-function formatNumber(value) {
-  if (value === null || value === undefined || value === '') return '0'
-  return new Intl.NumberFormat().format(Number(value) || 0)
+const CORE_DEPT_PILLS = [
+  { key: 'ad_run', label: 'Ad run', match: /ad[\s_-]*run|paid[\s_-]*media/i, tone: 'tone-orange' },
+  { key: 'video', label: 'Video', match: /video/i, tone: 'tone-purple' },
+  { key: 'graphics', label: 'Graphics', match: /graphic/i, tone: 'tone-pink' },
+  { key: 'social_media', label: 'Social media', match: /social/i, tone: 'tone-blue' },
+  { key: 'website', label: 'Website', match: /web|it[\s_&-]*tech/i, tone: 'tone-green' },
+]
+
+const VIEW_ROLES = [
+  { id: 'all', label: 'All stages', stage: 'all' },
+  { id: 'anuj', label: 'Anuj · Video mgr', stage: 'step_1_dept_manager' },
+  { id: 'shivam', label: 'Shivam · Graphics mgr', stage: 'step_1_dept_manager' },
+  { id: 'deepanshi', label: 'Deepanshi · SM assistant', stage: 'step_2_sm_assistant' },
+  { id: 'pritam', label: 'Pritam', stage: 'step_3_final_check' },
+  { id: 'twinkle', label: 'Twinkle', stage: 'all' },
+]
+
+function formatRelativeOrTime(value) {
+  if (!value) return 'recently'
+  const d = new Date(value)
+  if (Number.isNaN(d.getTime())) return 'recently'
+  const diffMin = Math.floor((Date.now() - d.getTime()) / 60000)
+  if (diffMin < 1) return 'just now'
+  if (diffMin < 60) return `${diffMin} min ago`
+  if (diffMin < 24 * 60) {
+    return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  }
+  return d.toLocaleDateString([], { day: 'numeric', month: 'short' })
+}
+
+function getStageMeta(stage) {
+  if (stage === 'step_1_dept_manager') {
+    return { idx: 0, label: 'Step 1 · Manager review', badgeCls: 'st-1' }
+  }
+  if (stage === 'step_2_sm_assistant') {
+    return { idx: 1, label: 'Step 2 · SM assistant review', badgeCls: 'st-2' }
+  }
+  if (stage === 'step_3_final_check') {
+    return { idx: 2, label: 'Step 3 · Final check', badgeCls: 'st-3' }
+  }
+  if (stage === 'client_approval' || stage === 'approved') {
+    return {
+      idx: 3,
+      label: stage === 'approved' ? 'Client approved' : 'With client',
+      badgeCls: 'st-4',
+    }
+  }
+  return { idx: -1, label: 'Returned · Changes needed', badgeCls: 'st-5' }
 }
 
 export default function Approvals({ collapsed }) {
-  const navigate = useNavigate()
-  const [tasks, setTasks] = useState([])
-  const [creativeApprovals, setCreativeApprovals] = useState([])
-  const [clients, setClients] = useState([])
-  const [stageFilter, setStageFilter] = useState('all')
-  const [busyApprovalId, setBusyApprovalId] = useState(null)
-  const [loading, setLoading] = useState(false)
+  const currentUser = auth.getUser()
+  const [approvals, setApprovals] = useState([])
+  const [approvalRoutes, setApprovalRoutes] = useState([])
+  const [userMap, setUserMap] = useState({})
+  const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
-  const [showForm, setShowForm] = useState(false)
-  const [filterStatus, setFilterStatus] = useState('all')
-  const [searchQuery, setSearchQuery] = useState('')
+  const isTopRole = ['superadmin', 'founder'].includes(String(currentUser?.role || '').toLowerCase())
+  const [stageFilter, setStageFilter] = useState('all')
+  const [deptFilter, setDeptFilter] = useState('all')
+  const [hideOtherDepts, setHideOtherDepts] = useState(() => !isTopRole)
+  const [confirmTargetMode, setConfirmTargetMode] = useState(null) // 'all' | 'hide' | null
+  const [viewAs, setViewAs] = useState('all')
+  const [noteDrafts, setNoteDrafts] = useState({})
+  const [busyId, setBusyId] = useState(null)
+  const [previewItem, setPreviewItem] = useState(null)
 
-  async function load() {
-    setLoading(true)
+  async function loadApprovals(silent = false) {
+    if (!silent) setLoading(true)
     try {
-      const [tres, cres, ares] = await Promise.all([
-        authFetch('/api/tasks?scope=approvals'),
-        authFetch('/api/clients'),
-        authFetch('/api/approvals'),
-      ])
-      if (!tres.ok) throw new Error('Failed to load tasks')
-      if (!cres.ok) throw new Error('Failed to load clients')
-      const rawT = await tres.json()
-      const rawC = await cres.json()
-      const rawA = ares.ok ? await ares.json() : {}
-      const tlist = Array.isArray(rawT) ? rawT : (rawT?.tasks || [])
-      const clist = Array.isArray(rawC) ? rawC : (rawC?.clients || [])
-      const alist = Array.isArray(rawA?.approvals) ? rawA.approvals : (Array.isArray(rawA) ? rawA : [])
-      setTasks(tlist)
-      setClients(clist)
-      setCreativeApprovals(alist)
-    } catch (e) {
-      console.error('Approvals fetch error:', e)
+      const res = await authFetch('/api/approvals')
+      if (!res.ok) throw new Error('Failed to load creative approvals')
+      const data = await res.json()
+      const list = Array.isArray(data?.approvals)
+        ? data.approvals
+        : Array.isArray(data)
+        ? data
+        : []
+      setApprovals(list)
+      setApprovalRoutes(Array.isArray(data?.approvalRoutes) ? data.approvalRoutes : [])
+      setUserMap(data?.userMap && typeof data.userMap === 'object' ? data.userMap : {})
+    } catch (err) {
+      console.error('Approvals load error:', err)
     } finally {
       setLoading(false)
       setRefreshing(false)
@@ -68,553 +95,845 @@ export default function Approvals({ collapsed }) {
   }
 
   useEffect(() => {
-    load()
+    loadApprovals()
+    const onTeamUpdated = () => loadApprovals(true)
+    window.addEventListener('ace-approval-team-updated', onTeamUpdated)
+    const timer = setInterval(() => loadApprovals(true), 15000)
+    return () => {
+      window.removeEventListener('ace-approval-team-updated', onTeamUpdated)
+      clearInterval(timer)
+    }
   }, [])
 
-  const handleRefresh = async () => {
-    setRefreshing(true)
-    await load()
+  function getStageIdsForItem(item, stageKey) {
+    const route =
+      approvalRoutes.find(
+        (r) => item.department_id && r.departmentId && Number(r.departmentId) === Number(item.department_id)
+      ) ||
+      approvalRoutes.find(
+        (r) =>
+          item.department_name &&
+          r.departmentName &&
+          String(r.departmentName).trim().toLowerCase() === String(item.department_name).trim().toLowerCase()
+      )
+    return route?.stages?.[stageKey] || (stageKey === 'step_1_dept_manager' ? route?.approverHeadIds : null) || []
   }
 
-  const current = auth.getUser()
-  const roles = current?.roles || (current?.role ? [current.role] : [])
-  const isAdmin = roles.some(r => typeof r === 'string' && ['admin', 'superadmin', 'founder', 'operations'].includes(r.toLowerCase()))
+  function getStageNamesForItem(item, stageKey) {
+    return getStageIdsForItem(item, stageKey).map((id) => userMap[id]?.name).filter(Boolean)
+  }
 
-  const stepCounts = useMemo(() => {
+  function canUserActOnItem(item) {
+    const role = String(currentUser?.role || '').toLowerCase()
+    if (role === 'superadmin' || role === 'founder') {
+      return item.current_stage && !['approved', 'returned', 'rejected'].includes(item.current_stage)
+    }
+    const stageKey = item.current_stage
+    if (!stageKey || stageKey === 'approved' || stageKey === 'returned' || stageKey === 'rejected') {
+      return false
+    }
+    const assignedIds = getStageIdsForItem(item, stageKey).map(Number).filter(Boolean)
+    if (assignedIds.length > 0) {
+      return assignedIds.includes(Number(currentUser?.id))
+    }
+    return role === 'admin'
+  }
+
+  function getStageSummaryDesc(stageKey, fallback) {
+    const names = new Set()
+    for (const r of approvalRoutes) {
+      const ids = r?.stages?.[stageKey] || (stageKey === 'step_1_dept_manager' ? r?.approverHeadIds : null) || []
+      for (const id of ids) {
+        if (userMap[id]?.name) names.add(userMap[id].name)
+      }
+    }
+    return names.size > 0 ? Array.from(names).join(' · ') : fallback
+  }
+
+  function normalizeDeptKey(name = '') {
+    const spec = CORE_DEPT_PILLS.find((d) => d.match.test(String(name || '')))
+    return spec ? spec.key : String(name || '').trim().toLowerCase()
+  }
+
+  const resolvedUserDept = String(userMap[currentUser?.id]?.department || currentUser?.department || '').trim()
+
+  const deptScopedApprovals = useMemo(() => {
+    const userDeptKey =
+      resolvedUserDept && !/management|operations|super\s*admin|admin/i.test(resolvedUserDept)
+        ? normalizeDeptKey(resolvedUserDept)
+        : ''
+
+    return approvals.filter((a) => {
+      if (deptFilter !== 'all') {
+        const spec = CORE_DEPT_PILLS.find((d) => d.key === deptFilter)
+        if (spec && !spec.match.test(String(a.department_name || ''))) return false
+      } else if (hideOtherDepts) {
+        if (userDeptKey) {
+          const itemDeptKey = normalizeDeptKey(a.department_name || '')
+          if (itemDeptKey !== userDeptKey) return false
+        }
+      }
+      if (viewAs === 'anuj' && !String(a.department_name || '').toLowerCase().includes('video')) {
+        return false
+      }
+      if (viewAs === 'shivam' && !String(a.department_name || '').toLowerCase().includes('graphic')) {
+        return false
+      }
+      return true
+    })
+  }, [approvals, deptFilter, hideOtherDepts, viewAs, resolvedUserDept])
+
+  const counts = useMemo(() => {
     const map = {
       step_1_dept_manager: 0,
       step_2_sm_assistant: 0,
       step_3_final_check: 0,
       client_approval: 0,
-      rejected: 0,
-      approved: 0,
+      returned: 0,
     }
-    creativeApprovals.forEach((a) => {
+    for (const a of deptScopedApprovals) {
       const st = a.current_stage || 'step_1_dept_manager'
-      if (map[st] !== undefined) map[st] += 1
-    })
+      if (st === 'approved') continue
+      if (st === 'rejected' || st === 'returned') {
+        map.returned += 1
+      } else if (map[st] !== undefined) {
+        map[st] += 1
+      }
+    }
     return map
-  }, [creativeApprovals])
+  }, [deptScopedApprovals])
 
-  const filteredCreative = useMemo(() => {
-    return creativeApprovals.filter((a) => {
-      if (stageFilter !== 'all' && a.current_stage !== stageFilter) return false
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase().trim()
-        const match = [a.task_title, a.client_name, a.assignee_name, a.file_name]
-          .filter(Boolean)
-          .some((v) => String(v).toLowerCase().includes(q))
-        if (!match) return false
+  const filteredApprovals = useMemo(() => {
+    return deptScopedApprovals.filter((a) => {
+      const st = a.current_stage || 'step_1_dept_manager'
+      if (st === 'approved' && stageFilter !== 'client_approval') return false
+      if (stageFilter === 'returned') {
+        if (st !== 'returned' && st !== 'rejected') return false
+      } else if (stageFilter !== 'all' && st !== stageFilter) {
+        return false
       }
       return true
     })
-  }, [creativeApprovals, stageFilter, searchQuery])
+  }, [deptScopedApprovals, stageFilter])
 
-  async function handleAdvanceStage(approvalId) {
-    setBusyApprovalId(approvalId)
+  async function handleApprove(item) {
+    setBusyId(item.id)
     try {
-      const res = await authFetch(`/api/approvals/${approvalId}/approve`, {
+      const note = (noteDrafts[item.id] || '').trim()
+      const res = await authFetch(`/api/approvals/${item.id}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ comment: 'Approved & advanced stage' }),
+        body: JSON.stringify({ comment: note || 'Approved & advanced' }),
       })
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        const d = await res.json().catch(() => ({}))
-        throw new Error(d.error || d.message || 'Could not approve stage')
+        throw new Error(data.error || data.message || 'Could not approve stage')
       }
-      await load()
+      setNoteDrafts((prev) => ({ ...prev, [item.id]: '' }))
+      await loadApprovals(true)
       window.dispatchEvent(new Event('ace-mywork-updated'))
       window.dispatchEvent(new Event('ace-donetoday-updated'))
+      window.dispatchEvent(new Event('ace-approvals-updated'))
     } catch (err) {
       alert(err.message || 'Approve failed')
     } finally {
-      setBusyApprovalId(null)
+      setBusyId(null)
     }
   }
 
-  async function handleRejectStage(approvalId) {
-    const reason = window.prompt('Enter changes needed / rejection reason:')
-    if (!reason || !reason.trim()) return
-    setBusyApprovalId(approvalId)
+  async function handleReject(item) {
+    const note = (noteDrafts[item.id] || '').trim()
+    if (!note) {
+      alert('Please enter a note explaining the required changes or rejection reason.')
+      return
+    }
+    setBusyId(item.id)
     try {
-      const res = await authFetch(`/api/approvals/${approvalId}/reject`, {
+      const res = await authFetch(`/api/approvals/${item.id}/reject`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ comment: reason.trim() }),
+        body: JSON.stringify({ comment: note }),
       })
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        const d = await res.json().catch(() => ({}))
-        throw new Error(d.error || d.message || 'Could not reject stage')
+        throw new Error(data.error || data.message || 'Could not reject stage')
       }
-      await load()
+      setNoteDrafts((prev) => ({ ...prev, [item.id]: '' }))
+      await loadApprovals(true)
       window.dispatchEvent(new Event('ace-mywork-updated'))
+      window.dispatchEvent(new Event('ace-approvals-updated'))
     } catch (err) {
       alert(err.message || 'Reject failed')
     } finally {
-      setBusyApprovalId(null)
+      setBusyId(null)
     }
   }
 
-  const pendingCount = tasks.filter(t => ['new', 'in_progress', 'completed'].includes((t.status || '').toLowerCase())).length
-  const approvedCount = tasks.filter(t => (t.status || '').toLowerCase() === 'approved').length
-  const rejectedCount = tasks.filter(t => (t.status || '').toLowerCase() === 'rejected').length
-  const approvalRate = tasks.length ? Math.round((approvedCount / tasks.length) * 100) : 0
-  const activeClientCount = new Set(tasks.map(t => t.clientId?._id || t.clientId || 'unassigned')).size
+  function buildBriefAttachments(item) {
+    if (Array.isArray(item.attachments_json)) return item.attachments_json
+    try {
+      return item.attachments_json ? JSON.parse(item.attachments_json) : []
+    } catch {
+      return []
+    }
+  }
 
-  // Filter tasks by status tab and search term
-  const filteredTasks = useMemo(() => {
-    return tasks.filter(t => {
-      // Status filter
-      const st = (t.status || '').toLowerCase()
-      if (filterStatus === 'pending') {
-        if (!['new', 'in_progress', 'completed'].includes(st)) return false
-      } else if (filterStatus === 'approved') {
-        if (st !== 'approved') return false
-      } else if (filterStatus === 'rejected') {
-        if (st !== 'rejected') return false
-      }
+  function buildUploadedVersions(item) {
+    if (Array.isArray(item.uploads) && item.uploads.length > 0) {
+      return item.uploads.map((up, idx) => ({
+        id: up.id,
+        verNum: item.uploads.length - idx,
+        isLatest: idx === 0,
+        attachment: {
+          url: up.drive_url,
+          playUrl: up.drive_file_id
+            ? `https://drive.google.com/uc?export=view&id=${up.drive_file_id}`
+            : up.drive_url,
+          driveFileId: up.drive_file_id,
+          filename: up.file_name || 'Deliverable',
+          originalName: up.file_name || 'Deliverable',
+          size: up.file_size_bytes || 0,
+          mimetype: 'link/drive',
+        },
+      }))
+    }
+    if (item.latest_drive_url) {
+      return [
+        {
+          id: 'latest',
+          verNum: 1,
+          isLatest: true,
+          attachment: {
+            url: item.latest_drive_url,
+            playUrl: item.latest_drive_file_id
+              ? `https://drive.google.com/uc?export=view&id=${item.latest_drive_file_id}`
+              : item.latest_drive_url,
+            driveFileId: item.latest_drive_file_id,
+            filename: item.latest_file_name || 'Deliverable',
+            originalName: item.latest_file_name || 'Deliverable',
+            size: item.latest_file_size || 0,
+            mimetype: 'link/drive',
+          },
+        },
+      ]
+    }
+    return []
+  }
 
-      // Search filter
-      if (searchQuery.trim()) {
-        const query = searchQuery.toLowerCase().trim()
-        const titleMatch = (t.title || '').toLowerCase().includes(query)
-        const descMatch = (t.description || '').toLowerCase().includes(query)
-        const clientMatch = (t.clientId?.name || '').toLowerCase().includes(query)
-        const fileMatch = (t.attachments || []).some(a => (a.filename || a.url || '').toLowerCase().includes(query))
-        if (!titleMatch && !descMatch && !clientMatch && !fileMatch) return false
-      }
-
-      return true
-    })
-  }, [tasks, filterStatus, searchQuery])
-
-  // Group tasks by client
-  const clientGroups = useMemo(() => {
-    const grouped = {}
-    filteredTasks.forEach(t => {
-      const clientId = t.clientId?._id || t.clientId || 'unassigned'
-      const clientName = t.clientId?.name || 'Unassigned'
-      if (!grouped[clientId]) {
-        grouped[clientId] = { id: clientId, name: clientName, tasks: [] }
-      }
-      grouped[clientId].tasks.push(t)
-    })
-    return Object.values(grouped).sort((a, b) => a.name.localeCompare(b.name))
-  }, [filteredTasks])
-
-  const filterTabs = useMemo(() => ([
-    { key: 'all', label: 'All Reviews', icon: FileCheck, count: tasks.length },
-    { key: 'pending', label: 'Pending', icon: Clock, count: pendingCount },
-    { key: 'approved', label: 'Approved', icon: CheckCircle2, count: approvedCount },
-    { key: 'rejected', label: 'Rejected', icon: XCircle, count: rejectedCount }
-  ]), [tasks.length, pendingCount, approvedCount, rejectedCount])
+  const activeTotal =
+    counts.step_1_dept_manager +
+    counts.step_2_sm_assistant +
+    counts.step_3_final_check +
+    counts.client_approval +
+    counts.returned
 
   return (
-    <div className={`approvals-page ${collapsed ? 'collapsed-main' : ''}`}>
-      {/* 1. Universal Page Header */}
-      <header className="page-header-v2">
-        <div className="page-header-left">
-          <div className="page-title-row">
-            <h1>Quality Gate & Approvals</h1>
-            <span className="page-count-badge">{tasks.length} SUBMISSIONS</span>
-          </div>
-          <p className="page-subtitle">
-            Review creative deliverables, scripts, and production assets with client-level sign-offs
+    <div className={`ca-page ${collapsed ? 'collapsed-main' : ''}`}>
+      {/* Header */}
+      <header className="ca-header">
+        <div>
+          <h1>Creative approvals</h1>
+          <p className="ca-subtitle">
+            Every creative passes three internal checks before it reaches the client
           </p>
         </div>
-
-        <div className="page-header-actions">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
           <button
             type="button"
-            className="btn-dash-action"
-            onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
-            title="Ask Ace AI to audit approvals"
+            className={`ca-smart-vis-btn ${hideOtherDepts ? 'is-hidden-mode' : 'is-all-mode'}`}
+            onClick={() => setConfirmTargetMode(hideOtherDepts ? 'all' : 'hide')}
+            title={
+              hideOtherDepts
+                ? 'Showing only your department. Click to switch to all departments.'
+                : 'Showing all departments. Click to hide other departments.'
+            }
           >
-            <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Ask Ace AI</span>
+            <span className="ca-vis-icon">
+              {hideOtherDepts ? <EyeOff size={14} /> : <Eye size={14} />}
+            </span>
+            <span className="ca-vis-text">
+              {hideOtherDepts ? 'Other depts: Hidden' : 'Showing all depts'}
+            </span>
+            <span className="ca-vis-tag">{hideOtherDepts ? 'MY DEPT' : 'ALL'}</span>
           </button>
 
           <button
             type="button"
-            className="btn-dash-action"
-            onClick={handleRefresh}
+            className="ca-role-pill"
+            style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+            onClick={() => {
+              setRefreshing(true)
+              loadApprovals(true)
+            }}
             disabled={refreshing}
-            title="Refresh approvals"
           >
-            <RefreshCw size={14} className={refreshing ? 'spin-icon' : ''} />
+            <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
             <span>Refresh</span>
           </button>
-
-          {isAdmin && (
-            <button
-              type="button"
-              className="btn-dash-primary"
-              onClick={() => setShowForm(true)}
-            >
-              <Plus size={16} strokeWidth={2.5} />
-              <span>Add Approval</span>
-            </button>
-          )}
         </div>
       </header>
 
-      {/* 2. Top Executive KPI Ribbon (Zero Double-Padding) */}
-      <section className="dash-kpi-ribbon" style={{ marginBottom: 24 }}>
-        <div className={`kpi-card card-rose ${pendingCount > 0 ? 'kpi-alert-pulse' : ''}`}>
-          <div className="kpi-icon-wrap icon-rose">
-            <Clock size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Pending Review Queue</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{pendingCount}</span>
-              {pendingCount > 0 ? (
-                <span className="kpi-sub-badge badge-danger">Action Required</span>
-              ) : (
-                <span className="kpi-sub-badge badge-success">Queue Clear</span>
-              )}
-            </div>
-            <span className="kpi-footer-note">Waiting for team or client feedback</span>
-          </div>
-        </div>
+      {/* 5 Core Department Pills */}
+      <div className="ca-dept-pills">
+        {CORE_DEPT_PILLS.map((dept) => {
+          const count = approvals.filter(
+            (a) => a.current_stage !== 'approved' && dept.match.test(String(a.department_name || ''))
+          ).length
+          const isActive = deptFilter === dept.key
+          const role = String(currentUser?.role || '').toLowerCase()
+          const isTop = role === 'superadmin' || role === 'founder'
+          const isOwnDept =
+            !resolvedUserDept ||
+            /management|operations|super\s*admin|admin/i.test(resolvedUserDept) ||
+            dept.match.test(resolvedUserDept)
+          const isDisabled = hideOtherDepts && !isTop && !isOwnDept
 
-        <div className="kpi-card card-emerald">
-          <div className="kpi-icon-wrap icon-emerald">
-            <CheckCircle2 size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Approved Deliverables</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{approvedCount}</span>
-              <span className="kpi-sub-badge badge-emerald">{approvalRate}% Pass Rate</span>
-            </div>
-            <span className="kpi-footer-note">Signed-off & approved for publish</span>
-          </div>
-        </div>
-
-        <div className="kpi-card card-purple">
-          <div className="kpi-icon-wrap icon-purple">
-            <Building2 size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Active Client Accounts</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{activeClientCount}</span>
-              <span className="kpi-sub-badge badge-purple">In Review Flow</span>
-            </div>
-            <span className="kpi-footer-note">Clients with live approval items</span>
-          </div>
-        </div>
-
-        <div className="kpi-card card-indigo">
-          <div className="kpi-icon-wrap icon-indigo">
-            <XCircle size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Revisions Requested</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{rejectedCount}</span>
-              <span className="kpi-sub-badge badge-active">{tasks.length} total</span>
-            </div>
-            <span className="kpi-footer-note">Deliverables requiring redrafts</span>
-          </div>
-        </div>
-      </section>
-
-      {/* 2b. PDF Page 10: 4-Step Creative Approval Pipeline Stepper */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
-          gap: 10,
-          marginBottom: 18,
-        }}
-      >
-        {[
-          { key: 'step_1_dept_manager', step: 'STEP 1', title: 'Department manager', sub: 'Manager review', color: '#6366f1' },
-          { key: 'step_2_sm_assistant', step: 'STEP 2', title: 'Social media assistant', sub: 'Brand & captions', color: '#8b5cf6' },
-          { key: 'step_3_final_check', step: 'STEP 3', title: 'Final check', sub: 'Send to client gate', color: '#f59e0b' },
-          { key: 'client_approval', step: 'CLIENT', title: 'Client approval', sub: 'Portal + WhatsApp', color: '#10b981' },
-          { key: 'rejected', step: 'RETURNED', title: 'Changes or rejected', sub: 'Back with employee', color: '#ef4444' },
-        ].map((st) => {
-          const active = stageFilter === st.key
           return (
             <button
-              key={st.key}
+              key={dept.key}
               type="button"
-              onClick={() => setStageFilter(active ? 'all' : st.key)}
-              className="card"
-              style={{
-                textAlign: 'left',
-                padding: '12px 14px',
-                cursor: 'pointer',
-                borderColor: active ? st.color : 'var(--border)',
-                background: active ? 'rgba(79, 70, 229, 0.08)' : 'var(--card)',
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
+              disabled={isDisabled}
+              className={`ca-dept-pill ${dept.tone} ${isActive ? 'is-active' : ''} ${isDisabled ? 'is-disabled' : ''}`}
+              onClick={() => {
+                if (!isDisabled) setDeptFilter((prev) => (prev === dept.key ? 'all' : dept.key))
               }}
+              title={isDisabled ? 'Disabled while Other depts: Hidden is active' : `Filter ${dept.label}`}
             >
-              <div>
-                <div style={{ fontSize: 10, fontWeight: 700, color: st.color }}>{st.step}</div>
-                <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{st.title}</div>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>{st.sub}</div>
-              </div>
-              <span style={{ fontSize: 18, fontWeight: 800, color: st.color }}>{stepCounts[st.key] || 0}</span>
+              <span>{dept.label}</span>
+              <span className="ca-dept-count">{count}</span>
             </button>
           )
         })}
       </div>
 
-      {/* Creative Approvals Queue (if any items in creative_approvals) */}
-      {filteredCreative.length > 0 && (
-        <div className="card" style={{ padding: 18, marginBottom: 20 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <h3 style={{ margin: 0, fontSize: 15, fontWeight: 700 }}>
-              Multi-Step Creative Approvals ({filteredCreative.length})
-            </h3>
-            {stageFilter !== 'all' && (
-              <button type="button" className="btn-dash-action" onClick={() => setStageFilter('all')}>
-                Show All Steps
-              </button>
-            )}
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            {filteredCreative.map((a) => {
-              const stages = ['step_1_dept_manager', 'step_2_sm_assistant', 'step_3_final_check', 'client_approval']
-              const curIdx = stages.indexOf(a.current_stage)
-              const isDone = a.current_stage === 'approved'
-              const isRet = a.current_stage === 'rejected'
+      {/* Viewing as row */}
+      <div className="ca-viewing-row">
+        <span className="ca-viewing-label">Viewing as</span>
+        {VIEW_ROLES.map((r) => (
+          <button
+            key={r.id}
+            type="button"
+            className={`ca-role-pill ${viewAs === r.id ? 'is-active' : ''}`}
+            onClick={() => {
+              setViewAs(r.id)
+              setStageFilter(r.stage)
+            }}
+          >
+            {r.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 5-Step Pipeline Summary Box */}
+      <section className="ca-pipeline-box">
+        <div className="ca-step-grid">
+          <button
+            type="button"
+            className="ca-step-card st-1"
+            onClick={() => setStageFilter('step_1_dept_manager')}
+          >
+            <div className="ca-step-eyebrow">STEP 1</div>
+            <div className="ca-step-title">Department manager</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_1_dept_manager', 'Anuj (Video) · Shivam (Graphics)')}</div>
+            <div className="ca-step-count">{counts.step_1_dept_manager}</div>
+          </button>
+
+          <button
+            type="button"
+            className="ca-step-card st-2"
+            onClick={() => setStageFilter('step_2_sm_assistant')}
+          >
+            <div className="ca-step-eyebrow">STEP 2</div>
+            <div className="ca-step-title">Social media assistant</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_2_sm_assistant', 'Deepanshi')}</div>
+            <div className="ca-step-count">{counts.step_2_sm_assistant}</div>
+          </button>
+
+          <button
+            type="button"
+            className="ca-step-card st-3"
+            onClick={() => setStageFilter('step_3_final_check')}
+          >
+            <div className="ca-step-eyebrow">STEP 3</div>
+            <div className="ca-step-title">Final check</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_3_final_check', 'Pritam sends · Twinkle can reject')}</div>
+            <div className="ca-step-count">{counts.step_3_final_check}</div>
+          </button>
+
+          <button
+            type="button"
+            className="ca-step-card st-4"
+            onClick={() => setStageFilter('client_approval')}
+          >
+            <div className="ca-step-eyebrow">CLIENT</div>
+            <div className="ca-step-title">Client approval</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('client_approval', 'In the client portal + WhatsApp link')}</div>
+            <div className="ca-step-count">{counts.client_approval}</div>
+          </button>
+
+          <button
+            type="button"
+            className="ca-step-card st-5"
+            onClick={() => setStageFilter('returned')}
+          >
+            <div className="ca-step-eyebrow">RETURNED</div>
+            <div className="ca-step-title">Changes or rejected</div>
+            <div className="ca-step-desc">Back with the employee</div>
+            <div className="ca-step-count">{counts.returned}</div>
+          </button>
+        </div>
+
+        <div className="ca-rules-row">
+          <span className="ca-rule-chip purple">
+            Only{' '}
+            {getStageSummaryDesc(
+              'step_3_final_check',
+              getStageSummaryDesc('client_approval', 'configured Final check / Client approvers')
+            )}{' '}
+            can send a creative to the client
+          </span>
+          <span className="ca-rule-chip red">
+            {getStageSummaryDesc('client_approval', 'Configured Client approvers')} deal with client approvals · assigned reviewers can reject at their stage
+          </span>
+          <span className="ca-rule-chip gray">
+            Changes or rejection → back to the employee, review restarts at step 1
+          </span>
+        </div>
+      </section>
+
+      {/* Filter Tabs */}
+      <div className="ca-filter-row">
+        {[
+          { key: 'all', label: `All (${activeTotal})` },
+          { key: 'step_1_dept_manager', label: `Manager review · ${counts.step_1_dept_manager}` },
+          { key: 'step_2_sm_assistant', label: `SM assistant review · ${counts.step_2_sm_assistant}` },
+          { key: 'step_3_final_check', label: `Final check · ${counts.step_3_final_check}` },
+          { key: 'client_approval', label: `With client · ${counts.client_approval}` },
+          { key: 'returned', label: `Returned · ${counts.returned}` },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            className={`ca-filter-pill ${stageFilter === tab.key ? 'is-active' : ''}`}
+            onClick={() => setStageFilter(tab.key)}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Main 2-Column Workspace */}
+      <div className="ca-workspace">
+        <div className="ca-list">
+          {loading ? (
+            <div className="ca-card" style={{ justifyContent: 'center', padding: 36 }}>
+              <span style={{ color: 'var(--muted)' }}>Loading creative approvals...</span>
+            </div>
+          ) : filteredApprovals.length === 0 ? (
+            <div className="ca-card" style={{ justifyContent: 'center', padding: 36 }}>
+              <span style={{ color: 'var(--muted)' }}>
+                No creative deliverables in this stage right now. Employees can submit work from My work.
+              </span>
+            </div>
+          ) : (
+            filteredApprovals.map((item) => {
+              const stMeta = getStageMeta(item.current_stage)
+              const isVideo =
+                String(item.task_type || '').toLowerCase().includes('video') ||
+                String(item.department_name || '').toLowerCase().includes('video') ||
+                String(item.latest_file_name || '').toLowerCase().endsWith('.mp4')
+              const typeLabel = isVideo ? 'Video' : 'Graphics'
+              const briefAtts = buildBriefAttachments(item)
+              const uploadedVersions = buildUploadedVersions(item)
+              const versionNum = Math.max(uploadedVersions.length, Number(item.rejection_count || 0) + 1)
+              const isPreviewOpen = previewItem === item.id
+
+              const isReturned = item.current_stage === 'returned' || item.current_stage === 'rejected'
+
               return (
-                <div
-                  key={a.id}
-                  style={{
-                    padding: 14,
-                    borderRadius: 10,
-                    background: 'var(--bg-elevated)',
-                    border: '1px solid var(--border)',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 12,
-                  }}
+                <article
+                  key={item.id}
+                  className={`ca-card ${isReturned ? 'is-returned' : ''}`}
                 >
-                  <div style={{ flex: '1 1 320px' }}>
-                    <div style={{ fontSize: 12, color: 'var(--accent)', fontWeight: 700 }}>
-                      {a.client_name || 'Client'} • {a.assignee_name || 'Team'}
+                  <button
+                    type="button"
+                    className={`ca-thumb ${isVideo ? 'video' : 'graphics'}`}
+                    onClick={() => setPreviewItem(isPreviewOpen ? null : item.id)}
+                    title="Click to play / view file"
+                  >
+                    {isVideo ? <Film size={20} style={{ marginBottom: 8 }} /> : <ImageIcon size={20} style={{ marginBottom: 8 }} />}
+                    <span>{isVideo ? '9:16 reel' : 'Post / asset'}</span>
+                  </button>
+
+                  <div className="ca-card-body">
+                    <div className="ca-card-top">
+                      <div className="ca-card-meta">
+                        <span className={`ca-type-badge ${isVideo ? 'video' : 'graphics'}`}>
+                          {typeLabel}
+                        </span>
+                        <span>
+                          {item.client_name || 'Internal'} · v{versionNum} · by{' '}
+                          {item.assignee_name || 'Team'}
+                        </span>
+                      </div>
+                      <span className={`ca-stage-badge ${stMeta.badgeCls}`}>{stMeta.label}</span>
                     </div>
-                    <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--text)', marginTop: 2 }}>
-                      {a.task_title || `Approval #${a.id}`}
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
-                      {['Manager', 'SM assistant', 'Final check', 'Client'].map((lbl, idx) => {
-                        const passed = isDone || (curIdx > idx)
-                        const currentStep = !isDone && !isRet && curIdx === idx
+
+                    <h3 className="ca-card-title">{item.task_title}</h3>
+
+                    {/* 4-Stage Progress Bar */}
+                    <div className="ca-progress-grid">
+                      {[
+                        { key: 'step_1_dept_manager', label: 'Manager' },
+                        { key: 'step_2_sm_assistant', label: 'SM assistant' },
+                        { key: 'step_3_final_check', label: 'Final check' },
+                        { key: 'client_approval', label: 'Client' },
+                      ].map((stageObj, idx) => {
+                        let barCls = ''
+                        let lblCls = ''
+                        if (item.current_stage === 'returned' || item.current_stage === 'rejected') {
+                          barCls = idx === 0 ? 'is-rejected' : ''
+                        } else if (idx < stMeta.idx) {
+                          barCls = 'is-done'
+                        } else if (idx === stMeta.idx) {
+                          barCls = 'is-active'
+                          lblCls = 'is-active'
+                        }
+                        const names = getStageNamesForItem(item, stageObj.key)
                         return (
-                          <span
-                            key={lbl}
-                            style={{
-                              padding: '3px 8px',
-                              borderRadius: 999,
-                              fontSize: 10,
-                              fontWeight: 700,
-                              background: passed
-                                ? 'rgba(16,185,129,0.14)'
-                                : currentStep
-                                ? 'rgba(79,70,229,0.16)'
-                                : 'var(--card)',
-                              color: passed ? '#10b981' : currentStep ? 'var(--accent)' : 'var(--muted)',
-                              border: '1px solid var(--border)',
-                            }}
-                          >
-                            {passed ? '✓ ' : ''}{lbl}
-                          </span>
+                          <div key={stageObj.key} className="ca-prog-step">
+                            <div className={`ca-prog-bar ${barCls}`} />
+                            <span className={`ca-prog-label ${lblCls}`}>
+                              {stageObj.label}
+                              {names.length > 0 ? ` (${names.join(', ')})` : ''}
+                            </span>
+                          </div>
                         )
                       })}
                     </div>
-                  </div>
-                  {!isDone && !isRet && (
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <button
-                        type="button"
-                        className="btn-dash-action"
-                        disabled={busyApprovalId === a.id}
-                        onClick={() => handleRejectStage(a.id)}
-                        style={{ color: '#ef4444' }}
-                      >
-                        Reject
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-dash-primary"
-                        disabled={busyApprovalId === a.id}
-                        onClick={() => handleAdvanceStage(a.id)}
-                      >
-                        {a.current_stage === 'step_3_final_check' ? 'Send to client' : 'Approve Step →'}
-                      </button>
+
+                    <div className="ca-file-line">
+                      {item.latest_file_name || briefAtts.length > 0 ? (
+                        <>
+                          <span>File:</span>
+                          <button
+                            type="button"
+                            className="ca-file-link"
+                            onClick={() => setPreviewItem(isPreviewOpen ? null : item.id)}
+                          >
+                            {item.latest_file_name || 'View attached file'}
+                          </button>
+                          <span>
+                            ·{' '}
+                            {item.last_actor_name
+                              ? `${item.last_action === 'approved' ? 'Approved' : 'Updated'} by ${
+                                  item.last_actor_name
+                                } · ${formatRelativeOrTime(item.last_stage_changed_at)}`
+                              : `Uploaded ${formatRelativeOrTime(item.latest_uploaded_at || item.last_stage_changed_at)}`}
+                          </span>
+                        </>
+                      ) : (
+                        <span>
+                          Response submitted by {item.last_actor_name || item.assignee_name || 'Team'} ·{' '}
+                          {formatRelativeOrTime(item.last_stage_changed_at)}
+                        </span>
+                      )}
                     </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        </div>
-      )}
 
-      {/* 3. Main Approvals Panel */}
-      <section className="approvals-panel">
-        <div className="approvals-panel-head">
-          <div>
-            <h2>Client Deliverable Approval Queue</h2>
-            <p>Grouped by client for quick review, status scanning, and approval action.</p>
-          </div>
-
-          <div className="approvals-controls-row">
-            {/* Real-time search */}
-            <div className="approvals-search-box">
-              <Search size={14} color="var(--muted)" />
-              <input
-                type="text"
-                placeholder="Search reviews or deliverables..."
-                value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', padding: 0 }}
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-
-            {/* Filter Tabs */}
-            <div className="approval-filters">
-              {filterTabs.map(tab => {
-                const IconComponent = tab.icon
-                return (
-                  <button
-                    key={tab.key}
-                    className={`filter-tab ${filterStatus === tab.key ? 'active' : ''}`}
-                    onClick={() => setFilterStatus(tab.key)}
-                  >
-                    <IconComponent size={13} strokeWidth={2.2} />
-                    <span>{tab.label}</span>
-                    <span className="pill-count">{formatNumber(tab.count)}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </div>
-        </div>
-
-        <div className="approvals-list">
-          {loading ? (
-            <div className="dash-loading-card" style={{ padding: '60px 20px' }}>
-              <div className="dash-spinner"></div>
-              <p>Loading approvals pipeline...</p>
-            </div>
-          ) : clientGroups.length > 0 ? (
-            clientGroups.map(group => {
-              const openCount = group.tasks.filter(t => ['new', 'in_progress'].includes((t.status || '').toLowerCase())).length
-              return (
-                <div key={group.id} className="client-approval-section">
-                  <div className="client-section-header">
-                    <div className="client-section-header-left">
-                      <div className="client-avatar-badge">
-                        <Building2 size={18} />
+                    {(item.completion_remark || item.last_comment) && (
+                      <div className="ca-update-note">
+                        <strong>Update note:</strong> {item.completion_remark || item.last_comment}
                       </div>
-                      <div>
-                        <h3 className="client-section-title">{group.name}</h3>
-                        <p>
-                          {openCount} open review item{openCount !== 1 ? 's' : ''}
-                          {openCount === 0 && ' — all up to date'}
-                        </p>
-                      </div>
-                    </div>
-                    <span className="client-task-count">
-                      {group.tasks.length} item{group.tasks.length !== 1 ? 's' : ''}
-                    </span>
-                  </div>
+                    )}
 
-                  <div className="client-approvals-container">
-                    {group.tasks.map(t => (
-                      <ApprovalCard
-                        key={t._id}
-                        task={t}
-                        onUpdated={load}
-                      />
-                    ))}
+                    {(uploadedVersions.length > 0 || briefAtts.length > 0) && (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 10 }}>
+                        {uploadedVersions.map((v) => (
+                          <div
+                            key={v.id}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '6px 8px',
+                              borderRadius: 8,
+                              background: v.isLatest ? '#f0fdf4' : 'var(--bg-subtle, #f8fafc)',
+                              border: `1px solid ${v.isLatest ? '#bbf7d0' : 'var(--border, #e5e7eb)'}`,
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: 10,
+                                fontWeight: 750,
+                                padding: '2px 7px',
+                                borderRadius: 5,
+                                background: v.isLatest ? '#16a34a' : '#e2e8f0',
+                                color: v.isLatest ? '#ffffff' : '#475569',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {v.isLatest ? `NEW · v${v.verNum}` : `OLD · v${v.verNum}`}
+                            </span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <TaskAttachmentsBar attachments={[v.attachment]} compact />
+                            </div>
+                          </div>
+                        ))}
+
+                        {briefAtts.length > 0 && item.include_brief_in_approval !== 0 && (
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 8,
+                              padding: '6px 8px',
+                              borderRadius: 8,
+                              background: 'var(--bg-subtle, #f8fafc)',
+                              border: '1px solid var(--border, #e5e7eb)',
+                            }}
+                          >
+                            <span
+                              style={{
+                                fontSize: 10,
+                                fontWeight: 750,
+                                padding: '2px 7px',
+                                borderRadius: 5,
+                                background: '#e2e8f0',
+                                color: '#475569',
+                                flexShrink: 0,
+                              }}
+                            >
+                              OLD / BRIEF
+                            </span>
+                            <div style={{ flex: 1, minWidth: 0 }}>
+                              <TaskAttachmentsBar attachments={briefAtts} compact />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    {item.current_stage === 'returned' || item.current_stage === 'rejected' ? (
+                      <div style={{ fontSize: 12, fontWeight: 650, color: '#dc2626' }}>
+                        Returned to {item.assignee_name || 'employee'} for changes · waiting for re-upload
+                      </div>
+                    ) : !canUserActOnItem(item) ? (
+                      <div
+                        style={{
+                          fontSize: 12,
+                          fontWeight: 600,
+                          color: 'var(--muted)',
+                          background: 'var(--bg-subtle, #f8fafc)',
+                          border: '1px solid var(--border, #e5e7eb)',
+                          borderRadius: 8,
+                          padding: '7px 11px',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <span>
+                          Read-only · Approval access assigned to:{' '}
+                          <strong style={{ color: 'var(--text)' }}>
+                            {getStageNamesForItem(item, item.current_stage).join(', ') || 'Configured Admin / Manager'}
+                          </strong>
+                        </span>
+                      </div>
+                    ) : item.current_stage === 'client_approval' ? (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: 12, fontWeight: 650, color: '#15803d' }}>
+                          Waiting for the client's approval · reminder after 24 hours
+                        </span>
+                        <button
+                          type="button"
+                          className="ca-btn-approve"
+                          style={{ background: '#16a34a' }}
+                          disabled={busyId === item.id}
+                          onClick={() => handleApprove(item)}
+                        >
+                          Mark client approved
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="ca-action-row">
+                        <input
+                          type="text"
+                          className="ca-note-input"
+                          value={noteDrafts[item.id] || ''}
+                          onChange={(e) =>
+                            setNoteDrafts((prev) => ({ ...prev, [item.id]: e.target.value }))
+                          }
+                          placeholder="Note (required for changes or rejection)"
+                        />
+                        <button
+                          type="button"
+                          className="ca-btn-reject"
+                          disabled={busyId === item.id}
+                          onClick={() => handleReject(item)}
+                        >
+                          Reject
+                        </button>
+                        <button
+                          type="button"
+                          className="ca-btn-approve"
+                          disabled={busyId === item.id}
+                          onClick={() => handleApprove(item)}
+                        >
+                          {item.current_stage === 'step_3_final_check'
+                            ? 'Send to client'
+                            : 'Approve'}
+                        </button>
+                      </div>
+                    )}
                   </div>
-                </div>
+                </article>
               )
             })
-          ) : (
-            <div className="empty-sub-state" style={{ padding: '60px 20px', textAlign: 'center' }}>
-              <CheckCircle2 size={38} color="#10b981" style={{ margin: '0 auto 12px', display: 'block' }} />
-              <h4 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
-                {searchQuery
-                  ? `No deliverables matching "${searchQuery}"`
-                  : filterStatus === 'all'
-                  ? 'All approvals completed'
-                  : `No ${filterStatus} approvals found`}
-              </h4>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-                {searchQuery
-                  ? 'Try searching with a different term or clearing the search box.'
-                  : 'The approval queue is completely clear and on schedule.'}
-              </p>
-              {searchQuery && (
-                <button
-                  type="button"
-                  className="btn-dash-action"
-                  onClick={() => setSearchQuery('')}
-                  style={{ marginTop: 14 }}
-                >
-                  Clear Search Filter
-                </button>
-              )}
-            </div>
           )}
         </div>
-      </section>
 
-      {/* 4. Review Pipeline Snapshot Breakdown Bar */}
-      <section className="approvals-panel compact" style={{ marginTop: 24 }}>
-        <div className="approvals-panel-head">
-          <div>
-            <h2>Review Pipeline Snapshot</h2>
-            <p>Live percentage distribution across pending, approved, and revision statuses.</p>
+        {/* Right Info Sidebar */}
+        <aside className="ca-side-col">
+          <div className="ca-who-card">
+            <h3>Who can do what</h3>
+            <p>
+              <strong>Department manager ({getStageSummaryDesc('step_1_dept_manager', 'Not assigned')})</strong> — approve or request changes for their own team's work
+            </p>
+            <p>
+              <strong>Social media assistant ({getStageSummaryDesc('step_2_sm_assistant', 'Not assigned')})</strong> — second review for brand fit, captions and calendar; approve or request changes
+            </p>
+            <p>
+              <strong>Final check ({getStageSummaryDesc('step_3_final_check', 'Not assigned')})</strong> — final check; sends approved creatives to the client
+            </p>
+            <p>
+              <strong>Client access ({getStageSummaryDesc('client_approval', 'Not assigned')})</strong> — deals with client portal &amp; marks client approval
+            </p>
+          </div>
+
+          <div className="ca-reminders-card">
+            <h3>Reminders</h3>
+            <p>
+              Any stage pending for 2 hours → WhatsApp reminder to the reviewer. With the client for 24 hours → reminder to the client and Pritam. 3 rejections on one creative → Palash is notified.
+            </p>
+          </div>
+        </aside>
+      </div>
+
+      {/* Smart Two-Way Confirmation Modal for Department Visibility Toggle */}
+      {confirmTargetMode && (
+        <div
+          className="ca-confirm-overlay"
+          onClick={() => setConfirmTargetMode(null)}
+        >
+          <div
+            className="ca-confirm-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="ca-confirm-head">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div
+                  className="ca-confirm-icon"
+                  style={{
+                    background: confirmTargetMode === 'all' ? '#eff6ff' : '#f3f4f6',
+                    color: confirmTargetMode === 'all' ? '#2563eb' : '#111827',
+                  }}
+                >
+                  {confirmTargetMode === 'all' ? <Eye size={18} /> : <EyeOff size={18} />}
+                </div>
+                <div>
+                  <h3>
+                    {confirmTargetMode === 'all'
+                      ? 'Switch to All Departments?'
+                      : 'Hide Other Departments?'}
+                  </h3>
+                  <p>
+                    {confirmTargetMode === 'all'
+                      ? 'MY DEPT → ALL DEPTS'
+                      : 'ALL DEPTS → MY DEPT ONLY'}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="ca-confirm-close"
+                onClick={() => setConfirmTargetMode(null)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="ca-confirm-body">
+              {confirmTargetMode === 'all' ? (
+                <>
+                  <div className="ca-confirm-point">
+                    <ShieldCheck size={15} color="#2563eb" />
+                    <span>
+                      <strong>All 5 Departments Visible:</strong> Approvals from Ad run, Video, Graphics, Social media, and Website will be shown.
+                    </span>
+                  </div>
+                  <div className="ca-confirm-point">
+                    <ShieldCheck size={15} color="#16a34a" />
+                    <span>
+                      <strong>Read-Only Protection:</strong> Stages where you are not assigned in Settings stay strictly read-only.
+                    </span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="ca-confirm-point">
+                    <ShieldCheck size={15} color="#111827" />
+                    <span>
+                      <strong>Focused Department View:</strong> Only{' '}
+                      <strong>{resolvedUserDept || 'your department'}</strong> approvals will be shown.
+                    </span>
+                  </div>
+                  <div className="ca-confirm-point">
+                    <ShieldCheck size={15} color="#dc2626" />
+                    <span>
+                      <strong>Other Departments Disabled:</strong> Other department pills and counts will be hidden &amp; disabled to keep your queue clean.
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            <div className="ca-confirm-actions">
+              <button
+                type="button"
+                className="ca-role-pill"
+                onClick={() => setConfirmTargetMode(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="ca-btn-approve"
+                style={{
+                  background: confirmTargetMode === 'all' ? '#2563eb' : '#111827',
+                }}
+                onClick={() => {
+                  if (confirmTargetMode === 'all') {
+                    setHideOtherDepts(false)
+                  } else {
+                    setHideOtherDepts(true)
+                    setDeptFilter('all')
+                  }
+                  setConfirmTargetMode(null)
+                }}
+              >
+                {confirmTargetMode === 'all' ? 'Confirm · Show All Depts' : 'Confirm · Hide Other Depts'}
+              </button>
+            </div>
           </div>
         </div>
-        <div className="approval-breakdown">
-          {filterTabs.slice(1).map(tab => {
-            const width = tasks.length ? Math.round((tab.count / tasks.length) * 100) : 0
-            return (
-              <div key={tab.key} className="approval-breakdown-row">
-                <div className="approval-breakdown-name">{tab.label}</div>
-                <div className="approval-breakdown-bar">
-                  <div className={`approval-breakdown-fill ${tab.key}`} style={{ width: `${width}%` }} />
-                </div>
-                <div className="approval-breakdown-count">{formatNumber(tab.count)} ({width}%)</div>
-              </div>
-            )
-          })}
-        </div>
-      </section>
-
-      {showForm && (
-        <AddApprovalForm
-          clients={clients}
-          onClose={() => setShowForm(false)}
-          onCreated={() => {
-            setShowForm(false)
-            load()
-          }}
-        />
       )}
     </div>
   )

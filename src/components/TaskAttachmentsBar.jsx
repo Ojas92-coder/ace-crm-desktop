@@ -236,7 +236,7 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                     fontWeight: 600,
                     cursor: downloadingKey ? 'wait' : 'pointer',
                   }}
-                  title="Chunked Download inside CRM"
+                  title="Download"
                 >
                   <Download size={10} />
                   <span>{isDownloading ? `${downloadState.pct}%` : !compact ? 'Download' : ''}</span>
@@ -503,7 +503,6 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                       src={activeMedia.adaptivePreviewUrl}
                       title={activeMedia.name}
                       allow="autoplay; fullscreen"
-                      sandbox="allow-scripts allow-same-origin allow-presentation"
                       allowFullScreen
                       style={{ width: '100%', height: '68vh', border: 'none' }}
                     />
@@ -530,8 +529,15 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                     playsInline
                     preload="metadata"
                     controlsList="nodownload"
-                    onError={() => {
-                      if (activeMedia.driveId && qualityMode !== 'adaptive') {
+                    onError={(e) => {
+                      const err = e.currentTarget?.error
+                      // Only fall back to Drive adaptive preview if the browser cannot decode the media at all
+                      if (
+                        err &&
+                        (err.code === 3 || err.code === 4) &&
+                        activeMedia.driveId &&
+                        qualityMode !== 'adaptive'
+                      ) {
                         setQualityMode('adaptive')
                       } else {
                         setVideoError(true)
