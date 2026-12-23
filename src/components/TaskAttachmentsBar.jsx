@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react'
-import { Play, Download, Maximize2, X, FileText } from 'lucide-react'
+import React, { useEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { Play, Download, Maximize2, X, FileText, AlertCircle, ExternalLink } from 'lucide-react'
 import { resolveUrl } from '../utils/api'
 import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
 
@@ -73,11 +74,21 @@ export function getAttachmentUrls(att) {
 
 export default function TaskAttachmentsBar({ attachments, compact = false }) {
   const [activeMedia, setActiveMedia] = useState(null)
-  const [qualityMode, setQualityMode] = useState('original') // 'original' | 'adaptive'
+  const [qualityMode, setQualityMode] = useState('adaptive') // 'original' | 'adaptive'
+  const [videoError, setVideoError] = useState(false)
   const [downloadingKey, setDownloadingKey] = useState(null)
   const [downloadState, setDownloadState] = useState({ name: '', pct: 0, loadedBytes: 0, totalBytes: 0 })
   const [downloadError, setDownloadError] = useState('')
   const playerContainerRef = useRef(null)
+
+  useEffect(() => {
+    if (!activeMedia) return undefined
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setActiveMedia(null)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [activeMedia])
 
   const list = normalizeAttachments(attachments)
   if (list.length === 0) return null
@@ -182,7 +193,8 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                 <button
                   type="button"
                   onClick={() => {
-                    setQualityMode('original')
+                    setVideoError(false)
+                    setQualityMode(info.driveId ? 'adaptive' : 'original')
                     setDownloadError('')
                     setActiveMedia(info)
                   }}
@@ -277,19 +289,19 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
         <div style={{ fontSize: 11.5, color: '#ef4444', marginTop: 2 }}>{downloadError}</div>
       )}
 
-      {/* Built-in High-Quality Media Player & Preview Modal */}
-      {activeMedia && (
+      {/* Built-in Full-Screen Media Player Portal (never clipped by parent cards) */}
+      {activeMedia && createPortal(
         <div
           style={{
             position: 'fixed',
             inset: 0,
-            background: 'rgba(15, 23, 42, 0.78)',
-            backdropFilter: 'blur(4px)',
+            background: 'rgba(15, 23, 42, 0.84)',
+            backdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            zIndex: 9999,
-            padding: 20,
+            zIndex: 99999,
+            padding: 24,
           }}
           onClick={() => setActiveMedia(null)}
         >
@@ -452,7 +464,40 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                   style={{ maxWidth: '100%', maxHeight: '72vh', objectFit: 'contain' }}
                 />
               ) : activeMedia.isVideo ? (
-                qualityMode === 'adaptive' && activeMedia.driveId ? (
+                videoError ? (
+                  <div style={{ color: '#e5e7eb', padding: 36, textAlign: 'center', display: 'grid', gap: 14, maxWidth: 420 }}>
+                    <AlertCircle size={38} color="#f59e0b" style={{ margin: '0 auto' }} />
+                    <div style={{ fontSize: 15, fontWeight: 700, color: '#ffffff' }}>
+                      Unable to play video inline
+                    </div>
+                    <div style={{ fontSize: 12.5, color: '#9ca3af', lineHeight: 1.5 }}>
+                      This link may be an external page, restricted file, or unsupported codec. Try opening it directly or downloading it.
+                    </div>
+                    <div style={{ display: 'flex', gap: 10, justifyContent: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+                      {activeMedia.driveId && (
+                        <button
+                          type="button"
+                          className="btn-dash-primary"
+                          onClick={() => { setVideoError(false); setQualityMode('adaptive') }}
+                        >
+                          Try Drive Preview
+                        </button>
+                      )}
+                      {activeMedia.fullUrl && (
+                        <a
+                          href={activeMedia.fullUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn-dash-action"
+                          style={{ textDecoration: 'none', color: '#111827', background: '#ffffff' }}
+                        >
+                          <ExternalLink size={13} />
+                          <span>Open Link</span>
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ) : qualityMode === 'adaptive' && activeMedia.driveId ? (
                   <>
                     <iframe
                       src={activeMedia.adaptivePreviewUrl}
@@ -482,10 +527,14 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                     src={activeMedia.originalStreamUrl}
                     controls
                     autoPlay
+                    playsInline
+                    preload="metadata"
                     controlsList="nodownload"
                     onError={() => {
                       if (activeMedia.driveId && qualityMode !== 'adaptive') {
                         setQualityMode('adaptive')
+                      } else {
+                        setVideoError(true)
                       }
                     }}
                     style={{ width: '100%', maxHeight: '72vh', outline: 'none' }}
@@ -499,7 +548,8 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
               )}
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </>
   )

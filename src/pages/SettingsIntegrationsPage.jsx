@@ -97,26 +97,36 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   const [waAccessToken, setWaAccessToken] = useState('');
   const [savingWa, setSavingWa] = useState(false);
 
+  // Google Calendar / Meet OAuth states
+  const [gcalStatus, setGcalStatus] = useState(null);
+  const [gcalClientId, setGcalClientId] = useState('');
+  const [gcalClientSecret, setGcalClientSecret] = useState('');
+  const [gcalRedirectUri, setGcalRedirectUri] = useState('http://localhost:5000/api/auth/google-calendar/callback');
+  const [savingGcal, setSavingGcal] = useState(false);
+
   useEffect(() => {
     setActiveSection('home');
   }, [pageMode]);
-
-  if (pageMode === 'settings') {
-    return <BuildApprovalTeamPage collapsed={collapsed} />;
-  }
 
   async function loadAll() {
     setLoading(true);
     setError('');
     try {
-      const [fcmRes, dbRes, platRes, driveRes, gemRes, waRes] = await Promise.all([
+      const [fcmRes, dbRes, platRes, driveRes, gemRes, waRes, gcalRes] = await Promise.all([
         api.authFetch('/api/integrations/fcm'),
         api.authFetch('/api/security/db-status'),
         api.authFetch('/api/integrations/platforms'),
         api.authFetch('/api/integrations/google-drive'),
         api.authFetch('/api/claude/status'),
         api.authFetch('/api/integrations/whatsapp-config'),
+        api.authFetch('/api/integrations/google-calendar').catch(() => null),
       ]);
+      if (gcalRes?.ok) {
+        const gc = await gcalRes.json();
+        setGcalStatus(gc);
+        setGcalClientId(gc.clientId || '');
+        setGcalRedirectUri(gc.redirectUri || 'http://localhost:5000/api/auth/google-calendar/callback');
+      }
       if (gemRes.ok) {
         const g = await gemRes.json();
         setGeminiStatus(g);
@@ -162,8 +172,14 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   }
 
   useEffect(() => {
-    loadAll();
-  }, []);
+    if (pageMode !== 'settings') {
+      loadAll();
+    }
+  }, [pageMode]);
+
+  if (pageMode === 'settings') {
+    return <BuildApprovalTeamPage collapsed={collapsed} />;
+  }
 
   async function handleSaveFcm(e) {
     e.preventDefault();
@@ -408,6 +424,8 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                 ? 'Anthropic Claude AI (Ace AI)'
                 : activeSection === 'whatsapp'
                 ? 'WhatsApp Business Integration'
+                : activeSection === 'google-calendar'
+                ? 'Google Calendar / Meet OAuth'
                 : 'Integrations Hub'}
             </h1>
             <span
@@ -430,6 +448,8 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
               ? 'Connect your Anthropic Claude API key to enable Claude models in Ace AI'
               : activeSection === 'whatsapp'
               ? 'Configure Meta WhatsApp Business Cloud API webhook & credentials for WhatsApp Inbox'
+              : activeSection === 'google-calendar'
+              ? 'Manage Google OAuth Client ID, Secret Key & Callback URI for auto-generating real Google Meet links'
               : 'Connect & manage Gemini AI, Push Notifications, Google Drive, WhatsApp Business & Database Sync'}
           </p>
         </div>
@@ -690,6 +710,20 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                 icon: MessageCircle,
                 iconBg: 'rgba(16, 185, 129, 0.14)',
                 iconColor: '#10b981',
+              },
+              {
+                key: 'google-calendar',
+                title: 'Google Calendar & Meet OAuth',
+                badge: gcalStatus?.connected ? 'Connected' : gcalStatus?.configured ? 'Keys Saved' : 'Setup Needed',
+                badgeOk: Boolean(gcalStatus?.configured),
+                storedApi: gcalStatus?.configured
+                  ? `Client ID: ${String(gcalStatus.clientId || '').slice(0, 22)}...${gcalStatus.hasClientSecret ? ' • Secret Saved' : ''}`
+                  : null,
+                desc: 'OAuth Client ID, Client Secret & Callback URI to auto-generate real Google Meet links for meetings.',
+                meta: 'Google Calendar API • Auto Meet Link',
+                icon: Globe,
+                iconBg: 'rgba(59, 130, 246, 0.14)',
+                iconColor: '#2563eb',
               },
             ].map((item) => {
               const Icon = item.icon;
@@ -1025,6 +1059,120 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
             <div>
               <button type="submit" className="btn-primary" disabled={savingWa}>
                 {savingWa ? 'Saving...' : 'Save WhatsApp Settings'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* SUBPAGE 5: GOOGLE CALENDAR / MEET OAUTH */}
+      {activeSection === 'google-calendar' && (
+        <div className="card" style={{ padding: 24, maxWidth: 680 }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 10 }}>
+            <h3 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: 8, fontSize: 16 }}>
+              <Globe size={17} style={{ color: '#2563eb' }} /> Google Calendar &amp; Meet OAuth
+            </h3>
+            <span
+              style={{
+                fontSize: 11.5,
+                fontWeight: 700,
+                padding: '3px 10px',
+                borderRadius: 999,
+                background: gcalStatus?.connected ? 'rgba(16,185,129,0.14)' : 'rgba(245,158,11,0.14)',
+                color: gcalStatus?.connected ? '#047857' : '#b45309',
+              }}
+            >
+              {gcalStatus?.connected ? 'OAuth Connected (Auto Meet Ready)' : gcalStatus?.configured ? 'Keys Saved — Click Connect' : 'Not Configured'}
+            </span>
+          </div>
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setError('');
+              setMessage('');
+              setSavingGcal(true);
+              try {
+                const res = await api.authFetch('/api/integrations/google-calendar', {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    clientId: gcalClientId.trim(),
+                    clientSecret: gcalClientSecret.trim(),
+                    redirectUri: gcalRedirectUri.trim(),
+                  }),
+                });
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok) throw new Error(data.error || data.message || 'Failed to save Google Calendar settings');
+                setGcalClientSecret('');
+                setMessage(data.message || 'Google Calendar OAuth credentials saved!');
+                await loadAll();
+              } catch (err) {
+                setError(err.message || 'Failed to save Google Calendar settings');
+              } finally {
+                setSavingGcal(false);
+              }
+            }}
+            style={{ display: 'flex', flexDirection: 'column', gap: 14 }}
+          >
+            <label style={fieldLabelStyle}>
+              GOOGLE_CLIENT_ID
+              <input
+                type="text"
+                style={inputStyle}
+                placeholder="xxxxx.apps.googleusercontent.com"
+                value={gcalClientId}
+                onChange={(e) => setGcalClientId(e.target.value)}
+                required
+              />
+            </label>
+
+            <label style={fieldLabelStyle}>
+              GOOGLE_CLIENT_SECRET {gcalStatus?.hasClientSecret ? '(Saved — leave blank to keep existing)' : ''}
+              <input
+                type="password"
+                style={inputStyle}
+                placeholder={gcalStatus?.hasClientSecret ? '••••••••••••••••••••' : 'GOCSPX-...'}
+                value={gcalClientSecret}
+                onChange={(e) => setGcalClientSecret(e.target.value)}
+              />
+            </label>
+
+            <label style={fieldLabelStyle}>
+              GOOGLE_CALENDAR_REDIRECT_URI (Authorized redirect URI in Google Cloud)
+              <input
+                type="text"
+                style={inputStyle}
+                value={gcalRedirectUri}
+                onChange={(e) => setGcalRedirectUri(e.target.value)}
+                required
+              />
+            </label>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn-dash-action"
+                onClick={async () => {
+                  try {
+                    const res = await api.authFetch('/api/auth/google-calendar/url');
+                    const data = await res.json().catch(() => ({}));
+                    if (data?.url && data?.configured) {
+                      window.open(data.url, '_blank', 'noopener,noreferrer');
+                      setMessage('Opened Google Sign-In in your browser. Complete login there, then click Refresh.');
+                    } else {
+                      setError('Save your Client ID & Client Secret first before connecting.');
+                    }
+                  } catch (err) {
+                    setError(err.message || 'Could not start Google OAuth flow');
+                  }
+                }}
+              >
+                Connect Google Calendar →
+              </button>
+
+              <button type="submit" className="btn-primary" disabled={savingGcal}>
+                {savingGcal ? 'Saving...' : 'Save OAuth Settings'}
               </button>
             </div>
           </form>

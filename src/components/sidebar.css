@@ -389,6 +389,100 @@
   border: 1px solid var(--border);
 }
 
+.sidebar-brand-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 18px;
+  flex-shrink: 0;
+}
+
+.sidebar-brand-row .brand {
+  margin-bottom: 0 !important;
+  flex: 1;
+  min-width: 0;
+}
+
+.collapse-btn-top {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid #2E3138;
+  background: #202227;
+  color: #D1D5DB;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.collapse-btn-top:hover {
+  background: #2E3138;
+  border-color: #3B82F6;
+  color: #FFFFFF;
+}
+
+.sidebar {
+  overflow: hidden !important;
+}
+
+.sidebar .menu {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.sidebar .menu::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.sidebar.collapsed .sidebar-footer {
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 10px 6px;
+}
+
+.sidebar.collapsed .btn-logout {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  margin: 0 auto;
+}
+
+.sidebar.collapsed .sidebar-brand-row {
+  flex-direction: column;
+  gap: 10px;
+  align-items: center;
+}
+
+.sidebar.collapsed .brand-text {
+  display: none !important;
+}
+
+.sidebar.collapsed .menu a .label {
+  display: none !important;
+}
+
+.sidebar.collapsed .menu a {
+  justify-content: center !important;
+  padding: 11px 0 !important;
+  gap: 0 !important;
+}
+
+.sidebar .collapse-btn {
+  display: none !important;
+}
+
 /* Media Query Responsive Adjustments */
 @media (max-width: 768px) {
   .sidebar {
@@ -406,4 +500,179 @@
     border-top: none;
     padding: 0;
   }
+}
+
+/* ==========================================================================
+   Theme-Adaptive Sidebar (White in Light Mode, Dark in Dark Mode)
+   ========================================================================== */
+:root:not(.dark) .sidebar .brand {
+  color: #111827 !important;
+}
+
+:root:not(.dark) .sidebar .menu a:hover {
+  color: #111827 !important;
+  background-color: #F3F2EE !important;
+}
+
+:root:not(.dark) .sidebar .menu a:hover svg {
+  color: #111827 !important;
+}
+
+:root:not(.dark) .sidebar .menu a.active {
+  color: #FFFFFF !important;
+  background-color: #1D4ED8 !important;
+}
+
+:root:not(.dark) .sidebar .menu a.active svg {
+  color: #FFFFFF !important;
+}
+
+:root:not(.dark) .sidebar .menu .nav-claude {
+  color: #312E81 !important;
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.10) 0%, rgba(139, 92, 246, 0.08) 100%) !important;
+  border-color: rgba(99, 102, 241, 0.28) !important;
+}
+
+:root:not(.dark) .sidebar .collapse-btn-top {
+  background: #F5F4F0 !important;
+  border-color: #E5E4DF !important;
+  color: #374151 !important;
+}
+
+:root:not(.dark) .sidebar .collapse-btn-top:hover {
+  background: #ECEBE6 !important;
+  border-color: #1D4ED8 !important;
+  color: #1D4ED8 !important;
+}
+
+:root:not(.dark) .sidebar .sidebar-footer {
+  background: #F9F8F6 !important;
+  border-top: 1px solid #E5E4DF !important;
+}
+
+:root:not(.dark) .sidebar .user-info .name {
+  color: #111827 !important;
+}
+
+:root:not(.dark) .sidebar .btn-logout {
+  border-color: #E5E4DF !important;
+  color: #4B5563 !important;
+  background: #FFFFFF !important;
+}
+
+:root:not(.dark) .sidebar .btn-logout:hover {
+  background: #FEF2F2 !important;
+  border-color: #FCA5A5 !important;
+  color: #DC2626 !important;
+}
+
+/* Dark mode explicitly stays dark */
+.dark .sidebar .brand {
+  color: #FFFFFF !important;
+}
+.dark .sidebar .menu a:hover {
+  color: #FFFFFF !important;
+  background-color: #2B2F36 !important;
+}
+.dark .sidebar .menu a:hover svg {
+  color: #FFFFFF !important;
+}
+.dark .sidebar .sidebar-footer {
+  background: #202227 !important;
+  border-top: 1px solid #2E3239 !important;
+}
+.dark .sidebar .user-info .name {
+  color: #F9FAFB !important;
+}
+
+/* ==========================================================================
+   Ace Marketing Solutions Brand Logo & Crimson Red Theme
+   ========================================================================== */
+.sidebar .brand {
+  padding: 6px 8px !important;
+  background: transparent !important;
+  text-transform: none !important;
+}
+
+.sidebar .brand::after {
+  display: none !important;
+}
+
+.brand-logo-img {
+  height: 36px;
+  width: auto;
+  max-width: 190px;
+  object-fit: contain;
+  display: block;
+}
+
+.dark .brand-logo-img {
+  background: #FFFFFF;
+  padding: 5px 10px;
+  border-radius: 9px;
+  height: 32px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.brand-mini-a {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%);
+  color: #FFFFFF;
+  font-size: 18px;
+  font-weight: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 10px rgba(185, 28, 28, 0.35);
+}
+
+/* Ace AI Button — Brand Crimson Accent */
+.sidebar .menu .nav-claude {
+  background: linear-gradient(135deg, rgba(185, 28, 28, 0.12) 0%, rgba(127, 29, 29, 0.08) 100%) !important;
+  border-color: rgba(185, 28, 28, 0.38) !important;
+}
+
+.dark .sidebar .menu .nav-claude {
+  background: linear-gradient(135deg, rgba(220, 38, 38, 0.20) 0%, rgba(153, 27, 27, 0.12) 100%) !important;
+  border-color: rgba(220, 38, 38, 0.42) !important;
+  color: #FFFFFF !important;
+}
+
+.sidebar .menu .nav-claude .claude-icon-wrap {
+  background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%) !important;
+  box-shadow: 0 3px 10px rgba(185, 28, 28, 0.38) !important;
+}
+
+.sidebar .menu .nav-claude .ai-status-pill {
+  background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%) !important;
+  box-shadow: 0 2px 8px rgba(185, 28, 28, 0.35) !important;
+}
+
+/* Active Menu Pill — Ace Crimson */
+.sidebar .menu a.active,
+:root:not(.dark) .sidebar .menu a.active,
+.dark .sidebar .menu a.active {
+  background-color: #B91C1C !important;
+  color: #FFFFFF !important;
+}
+
+.sidebar .menu a.active::before {
+  background: #FCA5A5 !important;
+  box-shadow: 0 0 8px rgba(252, 165, 165, 0.7) !important;
+}
+
+/* User Profile Avatar & Role Pill — Ace Crimson */
+.sidebar-footer .avatar {
+  background: linear-gradient(135deg, #DC2626 0%, #991B1B 100%) !important;
+  color: #FFFFFF !important;
+  border-radius: 11px !important;
+  box-shadow: 0 3px 10px rgba(185, 28, 28, 0.32) !important;
+}
+
+.sidebar-footer .user-info .role {
+  color: #EF4444 !important;
+  background: rgba(220, 38, 38, 0.12) !important;
+  border-color: rgba(220, 38, 38, 0.30) !important;
 }

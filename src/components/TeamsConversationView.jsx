@@ -12,11 +12,27 @@ import {
   FileText,
   AtSign,
   Users,
+  ThumbsUp,
+  Heart,
+  Flame,
+  CheckCircle2,
 } from 'lucide-react'
 import api, { resolveUrl } from '../utils/api'
 import { getUser } from '../utils/auth'
 
-const QUICK_EMOJIS = ['👍', '❤️', '🔥', '✅']
+const QUICK_REACTIONS = [
+  { key: '👍', label: 'Like', Icon: ThumbsUp, color: '#2563eb' },
+  { key: '❤️', label: 'Love', Icon: Heart, color: '#e11d48' },
+  { key: '🔥', label: 'Fire', Icon: Flame, color: '#ea580c' },
+  { key: '✅', label: 'Done', Icon: CheckCircle2, color: '#059669' },
+]
+
+function renderReactionIcon(emoji) {
+  const match = QUICK_REACTIONS.find((r) => r.key === emoji)
+  if (!match) return emoji
+  const Icon = match.Icon
+  return <Icon size={12} strokeWidth={2.2} style={{ color: match.color }} />
+}
 
 function getInitials(name) {
   if (!name) return 'TM'
@@ -506,54 +522,53 @@ export default function TeamsConversationView({
                     )}
                   </div>
 
-                  {/* Reactions + Quick Actions */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, flexWrap: 'wrap', justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
+                  {/* Reactions + Premium Hover Action Pill */}
+                  <div className="msg-actions-row" style={{ justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
                     {reactions.map(([emoji, users]) => (
                       <button
                         key={emoji}
                         type="button"
+                        className={`msg-reaction-chip ${users.includes(currentUser?.id) ? 'is-mine' : ''}`}
                         onClick={() => handleReact(msgId, emoji)}
-                        style={{
-                          fontSize: 11,
-                          padding: '2px 6px',
-                          borderRadius: 999,
-                          border: '1px solid var(--border)',
-                          background: users.includes(currentUser?.id) ? 'var(--teams-purple-light)' : 'var(--card)',
-                          cursor: 'pointer',
-                        }}
                       >
-                        {emoji} {users.length}
+                        {renderReactionIcon(emoji)}
+                        <span>{users.length}</span>
                       </button>
                     ))}
 
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, opacity: 0.7 }}>
-                      {QUICK_EMOJIS.map((em) => (
+                    <div className="msg-react-bar">
+                      {QUICK_REACTIONS.map(({ key, label, Icon, color }) => (
                         <button
-                          key={em}
+                          key={key}
                           type="button"
-                          onClick={() => handleReact(msgId, em)}
-                          title={`React ${em}`}
-                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 12, padding: '1px 3px' }}
+                          className="msg-react-btn"
+                          onClick={() => handleReact(msgId, key)}
+                          title={label}
+                          aria-label={label}
+                          style={{ '--react-color': color }}
                         >
-                          {em}
+                          <Icon size={13} strokeWidth={2.1} />
                         </button>
                       ))}
+                      <span className="msg-react-divider" />
                       <button
                         type="button"
+                        className="msg-react-btn"
                         onClick={() => setReplyTo(m)}
                         title="Reply"
-                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--muted)', padding: '2px 4px' }}
+                        aria-label="Reply"
                       >
-                        <Reply size={12} />
+                        <Reply size={13} strokeWidth={2.1} />
                       </button>
                       {isMe && (
                         <button
                           type="button"
+                          className="msg-react-btn danger"
                           onClick={() => handleDelete(msgId)}
                           title="Delete"
-                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444', padding: '2px 4px' }}
+                          aria-label="Delete"
                         >
-                          <Trash2 size={12} />
+                          <Trash2 size={13} strokeWidth={2.1} />
                         </button>
                       )}
                     </div>

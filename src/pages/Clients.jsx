@@ -267,7 +267,15 @@ export default function Clients({ collapsed }) {
                 <div
                   key={c._id}
                   className={`client-card-clickable ${selected?._id === c._id ? 'is-selected' : ''}`}
-                  onClick={() => setSelected(c)}
+                  onClick={() => navigate(`/clients/${c._id || c.id}`)}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      navigate(`/clients/${c._id || c.id}`)
+                    }
+                  }}
                 >
                   <ClientCard client={c} onUpdated={load} onEdit={() => setEditingClient(c)} />
                 </div>

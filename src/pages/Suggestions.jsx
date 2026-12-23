@@ -1,35 +1,77 @@
-import React, { useEffect, useState } from 'react'
-import { Lightbulb, Plus, RefreshCw, ArrowRight, CheckCircle2, Sparkles, X } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
 import { authFetch } from '../utils/api'
-import '../components/dashboard.css'
+import './suggestions.css'
 
-const STAGES = [
-  { id: 'received', label: 'Received', color: '#6366f1' },
-  { id: 'in_progress', label: 'In progress', color: '#f59e0b' },
-  { id: 'review', label: 'Review', color: '#8b5cf6' },
-  { id: 'done', label: 'Done', color: '#10b981' },
-]
+const SUGGESTION_TYPES = ['Content idea', 'Ad / offer idea', 'Trend to use', 'Strategy change']
+
+function mapApiSuggestion(s) {
+  const rawStage = String(s.stage || s.status || 'received').toLowerCase()
+  let status = 'waiting'
+  if (rawStage === 'done' || rawStage === 'approved') status = 'approved'
+  else if (rawStage === 'in_progress' || rawStage === 'discuss' || rawStage === 'review') status = 'discuss'
+  else if (rawStage === 'not_now' || rawStage === 'rejected') status = 'not_now'
+  return {
+    id: s.id || s._id,
+    clientId: s.client_id || s.clientId || null,
+    from: s.source === 'palash' ? 'Palash' : (s.source || 'Social media team'),
+    clientName: s.client_name || s.clientName || 'General',
+    type: s.category || 'Content idea',
+    when: s.created_at ? new Date(s.created_at).toLocaleDateString('en-GB', { day: '2-digit', month: 'short' }) : 'today',
+    status,
+    title: s.title,
+    description: s.description || '',
+  }
+}
 
 export default function Suggestions({ collapsed }) {
-  const [items, setItems] = useState([])
+  const navigate = useNavigate()
   const [clients, setClients] = useState([])
+  const [items, setItems] = useState([])
   const [loading, setLoading] = useState(true)
-  const [showModal, setShowModal] = useState(false)
-  const [form, setForm] = useState({ clientId: '', title: '', description: '', source: 'internal', category: 'Content & Campaign' })
+  const [filter, setFilter] = useState('all')
   const [saving, setSaving] = useState(false)
+  const [toast, setToast] = useState('')
+
+  const [form, setForm] = useState({
+    from: 'Palash',
+    clientId: '',
+    type: 'Content idea',
+    title: '',
+    description: '',
+    referenceLink: '',
+    sendWhatsApp: true,
+  })
+
+  function showToast(msg) {
+    setToast(msg)
+    setTimeout(() => setToast(''), 3000)
+  }
 
   async function loadData() {
     setLoading(true)
     try {
-      const [sRes, cRes] = await Promise.all([authFetch('/api/suggestions'), authFetch('/api/clients')])
-      if (sRes.ok) {
-        const d = await sRes.json()
-        setItems(Array.isArray(d.suggestions) ? d.suggestions : [])
-      }
+      const [sRes, cRes] = await Promise.all([
+        authFetch('/api/suggestions'),
+        authFetch('/api/clients'),
+      ])
       if (cRes.ok) {
-        const c = await cRes.json()
-        setClients(Array.isArray(c) ? c : c?.clients || [])
+        const cData = await cRes.json()
+        const list = Array.isArray(cData) ? cData : cData?.clients || []
+        setClients(list)
+        if (list.length > 0 && !form.clientId) {
+          setForm(prev => ({ ...prev, clientId: String(list[0].id || list[0]._id) }))
+        }
       }
+      if (sRes.ok) {
+        const sData = await sRes.json()
+        const apiList = Array.isArray(sData?.suggestions) ? sData.suggestions : []
+        setItems(apiList.map(mapApiSuggestion))
+      } else {
+        setItems([])
+      }
+    } catch {
+      setItems([])
     } finally {
       setLoading(false)
     }
@@ -39,7 +81,20 @@ export default function Suggestions({ collapsed }) {
     loadData()
   }, [])
 
-  async function handleCreate(e) {
+  const counts = useMemo(() => ({
+    all: items.length,
+    waiting: items.filter(i => i.status === 'waiting').length,
+    approved: items.filter(i => i.status === 'approved').length,
+    discuss: items.filter(i => i.status === 'discuss').length,
+    not_now: items.filter(i => i.status === 'not_now').length,
+  }), [items])
+
+  const visibleItems = useMemo(
+    () => (filter === 'all' ? items : items.filter(i => i.status === filter)),
+    [items, filter]
+  )
+
+  async function handleSubmit(e) {
     e.preventDefault()
     if (!form.title.trim()) return
     setSaving(true)
@@ -47,180 +102,134 @@ export default function Suggestions({ collapsed }) {
       const res = await authFetch('/api/suggestions', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          clientId: form.clientId || null,
+          title: form.title.trim(),
+          description: [form.description.trim(), form.referenceLink.trim()].filter(Boolean).join('\nRef: '),
+          source: form.from,
+          category: form.type,
+        }),
       })
       if (res.ok) {
-        setShowModal(false)
-        setForm({ clientId: '', title: '', description: '', source: 'internal', category: 'Content & Campaign' })
+        showToast('Suggestion saved & sent to client!')
+        setForm(prev => ({ ...prev, title: '', description: '', referenceLink: '' }))
         await loadData()
+      } else {
+        showToast('Failed to save suggestion')
       }
     } finally {
       setSaving(false)
     }
   }
 
-  async function handleMoveStage(id, stage) {
-    await authFetch(`/api/suggestions/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stage }),
-    })
-    loadData()
-  }
-
   async function handleConvertTask(item) {
     const res = await authFetch(`/api/suggestions/${item.id}/convert-task`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ clientId: item.client_id }),
+      body: JSON.stringify({ clientId: item.clientId }),
     })
     if (res.ok) {
+      showToast('Approved & task auto-created on board!')
       await loadData()
       window.dispatchEvent(new Event('ace-mywork-updated'))
     }
   }
 
+  async function handleMoveStage(id, stage) {
+    const res = await authFetch(`/api/suggestions/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage }),
+    })
+    if (res.ok) loadData()
+  }
+
   return (
-    <div className={`dash-page-wrapper ${collapsed ? 'collapsed-main' : ''}`} style={{ padding: '24px 28px' }}>
-      <header className="page-header-v2" style={{ marginBottom: 20 }}>
-        <div className="page-header-left">
-          <div className="page-title-row">
-            <h1>Suggestions</h1>
-            <span className="page-count-badge" style={{ background: 'rgba(139, 92, 246, 0.14)', color: '#8b5cf6' }}>
-              ACE AI + TEAM IDEAS
-            </span>
-          </div>
-          <p className="page-subtitle">
-            Client &amp; Ace AI content suggestions tracked from Received → In progress → Review → Done
-          </p>
-        </div>
-        <div className="page-header-actions" style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="btn-dash-action" onClick={loadData}>
-            <RefreshCw size={14} /> <span>Refresh</span>
-          </button>
-          <button type="button" className="btn-primary" onClick={() => setShowModal(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Plus size={15} /> <span>Add Suggestion</span>
-          </button>
-        </div>
+    <div className={`sg-page ${collapsed ? 'collapsed-main' : ''}`}>
+      {toast && <div className="sg-toast">{toast}</div>}
+      <header className="sg-header">
+        <h1>Suggestions</h1>
+        <p>Live MySQL suggestions — when a client approves, click Approve to auto-create a task.</p>
       </header>
 
-      {loading ? (
-        <div className="card" style={{ padding: 48, textAlign: 'center', color: 'var(--muted)' }}>Loading suggestions...</div>
-      ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: 14, alignItems: 'start' }}>
-          {STAGES.map((st) => {
-            const colItems = items.filter((i) => i.stage === st.id)
-            return (
-              <div key={st.id} className="card" style={{ padding: 14 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
-                  <span style={{ fontWeight: 700, fontSize: 13, color: 'var(--text)' }}>{st.label}</span>
-                  <span style={{ padding: '2px 8px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: 'var(--bg-elevated)', color: st.color }}>
-                    {colItems.length}
-                  </span>
-                </div>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {colItems.length === 0 ? (
-                    <div style={{ padding: 20, textAlign: 'center', fontSize: 12, color: 'var(--muted)' }}>No items</div>
-                  ) : (
-                    colItems.map((it) => (
-                      <div key={it.id} style={{ padding: 12, borderRadius: 10, background: 'var(--bg-elevated)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                          <span style={{ fontSize: 11, fontWeight: 700, color: st.color }}>{it.client_name || 'All Clients'}</span>
-                          {it.source === 'ace_ai' && (
-                            <span style={{ fontSize: 10, fontWeight: 700, color: '#8b5cf6', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                              <Sparkles size={10} /> Ace AI
-                            </span>
-                          )}
-                        </div>
-                        <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--text)' }}>{it.title}</div>
-                        {it.description && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{it.description}</div>}
-
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
-                          <select
-                            value={it.stage}
-                            onChange={(e) => handleMoveStage(it.id, e.target.value)}
-                            style={{ fontSize: 11, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--text)' }}
-                          >
-                            {STAGES.map((s) => (
-                              <option key={s.id} value={s.id}>{s.label}</option>
-                            ))}
-                          </select>
-
-                          {!it.linked_task_id ? (
-                            <button
-                              type="button"
-                              onClick={() => handleConvertTask(it)}
-                              style={{ fontSize: 11, padding: '4px 8px', borderRadius: 6, border: 'none', background: 'var(--accent)', color: '#fff', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                            >
-                              <span>To Task</span> <ArrowRight size={11} />
-                            </button>
-                          ) : (
-                            <span style={{ fontSize: 11, color: '#10b981', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                              <CheckCircle2 size={12} /> Task #{it.linked_task_id}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
-      )}
-
-      {showModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
-          <div className="card" style={{ width: '100%', maxWidth: 480, padding: 24 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>New Suggestion</h3>
-              <button type="button" onClick={() => setShowModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
+      <div className="sg-layout">
+        <form className="sg-form-card" onSubmit={handleSubmit}>
+          <h2>New suggestion</h2>
+          <div className="sg-field">
+            <span className="sg-label">From</span>
+            <div className="sg-from-toggle">
+              <button type="button" className={`sg-from-btn ${form.from === 'Social media team' ? 'active' : 'team-outline'}`} onClick={() => setForm(f => ({ ...f, from: 'Social media team' }))}>Social media team</button>
+              <button type="button" className={`sg-from-btn ${form.from === 'Palash' ? 'active' : ''}`} onClick={() => setForm(f => ({ ...f, from: 'Palash' }))}>Palash</button>
             </div>
-            <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              <input
-                type="text"
-                required
-                placeholder="e.g. Farm-to-door reel series (4 episodes)"
-                value={form.title}
-                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
-                style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }}
-              />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <select
-                  value={form.clientId}
-                  onChange={(e) => setForm((f) => ({ ...f, clientId: e.target.value }))}
-                  style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }}
-                >
-                  <option value="">All Clients</option>
-                  {clients.map((c) => <option key={c.id || c._id} value={c.id || c._id}>{c.name}</option>)}
-                </select>
-                <select
-                  value={form.source}
-                  onChange={(e) => setForm((f) => ({ ...f, source: e.target.value }))}
-                  style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }}
-                >
-                  <option value="internal">Internal Team</option>
-                  <option value="ace_ai">Ace AI</option>
-                  <option value="client">Client Request</option>
-                </select>
-              </div>
-              <textarea
-                rows={3}
-                placeholder="Idea notes & expected impact..."
-                value={form.description}
-                onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
-                style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                <button type="button" className="btn-dash-action" onClick={() => setShowModal(false)}>Cancel</button>
-                <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Save Suggestion'}</button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+          <div className="sg-row-2">
+            <div className="sg-field">
+              <label className="sg-label" htmlFor="sg-client">Client</label>
+              <select id="sg-client" className="sg-select" value={form.clientId} onChange={e => setForm(f => ({ ...f, clientId: e.target.value }))}>
+                <option value="">General</option>
+                {clients.map(c => <option key={c.id || c._id} value={c.id || c._id}>{c.name}</option>)}
+              </select>
+            </div>
+            <div className="sg-field">
+              <label className="sg-label" htmlFor="sg-type">Type</label>
+              <select id="sg-type" className="sg-select" value={form.type} onChange={e => setForm(f => ({ ...f, type: e.target.value }))}>
+                {SUGGESTION_TYPES.map(t => <option key={t} value={t}>{t}</option>)}
+              </select>
+            </div>
+          </div>
+          <div className="sg-field">
+            <label className="sg-label" htmlFor="sg-title">Title</label>
+            <input id="sg-title" type="text" className="sg-input" placeholder="Suggestion title" value={form.title} onChange={e => setForm(f => ({ ...f, title: e.target.value }))} required />
+          </div>
+          <div className="sg-field">
+            <label className="sg-label" htmlFor="sg-desc">Rationale and plan</label>
+            <textarea id="sg-desc" className="sg-textarea" placeholder="Explain why this idea matters and how to execute it..." value={form.description} onChange={e => setForm(f => ({ ...f, description: e.target.value }))} />
+          </div>
+          <div className="sg-field">
+            <label className="sg-label" htmlFor="sg-link">Reference link</label>
+            <input id="sg-link" type="text" className="sg-input" placeholder="Instagram / YouTube link" value={form.referenceLink} onChange={e => setForm(f => ({ ...f, referenceLink: e.target.value }))} />
+          </div>
+          <button type="submit" className="sg-submit-btn" disabled={saving}>{saving ? 'Sending...' : 'Send to client'}</button>
+        </form>
+
+        <section className="sg-right">
+          <div className="sg-filters" role="tablist" aria-label="Filter suggestions">
+            <button type="button" className={`sg-filter-pill ${filter === 'all' ? 'active' : ''}`} onClick={() => setFilter('all')}>All {counts.all}</button>
+            <button type="button" className={`sg-filter-pill ${filter === 'waiting' ? 'active' : ''}`} onClick={() => setFilter('waiting')}>Waiting for client {counts.waiting}</button>
+            <button type="button" className={`sg-filter-pill ${filter === 'approved' ? 'active' : ''}`} onClick={() => setFilter('approved')}>Approved {counts.approved}</button>
+            <button type="button" className={`sg-filter-pill ${filter === 'discuss' ? 'active' : ''}`} onClick={() => setFilter('discuss')}>Discuss {counts.discuss}</button>
+            <button type="button" className={`sg-filter-pill ${filter === 'not_now' ? 'active' : ''}`} onClick={() => setFilter('not_now')}>Not now {counts.not_now}</button>
+          </div>
+
+          {loading ? (
+            <div className="sg-empty">Loading real suggestions...</div>
+          ) : visibleItems.length > 0 ? visibleItems.map(item => (
+            <article key={item.id} className="sg-card">
+              <div className="sg-card-top">
+                <div className="sg-card-meta"><strong>{item.from}</strong> → {item.clientName} · {item.type} · {item.when}</div>
+                {item.status === 'waiting' && <span className="sg-status-pill waiting">Waiting for client</span>}
+                {item.status === 'discuss' && <span className="sg-status-pill discuss">Discuss</span>}
+                {item.status === 'approved' && <span className="sg-status-pill approved">Approved → task created</span>}
+                {item.status === 'not_now' && <span className="sg-status-pill not_now">Not now</span>}
+              </div>
+              <h3 className="sg-card-title">{item.title}</h3>
+              {item.description && <p className="sg-card-desc">{item.description}</p>}
+              {item.status !== 'approved' && (
+                <div className="sg-card-actions">
+                  <button type="button" className="sg-action-btn" onClick={() => handleConvertTask(item)}>Approve → Create task</button>
+                  <button type="button" className="sg-action-btn" onClick={() => handleMoveStage(item.id, 'in_progress')}>Discuss</button>
+                  <button type="button" className="sg-action-btn" onClick={() => navigate('/meetings')}>Schedule call</button>
+                </div>
+              )}
+              {item.status === 'approved' && (
+                <div className="sg-task-line">
+                  <button type="button" className="sg-task-link" onClick={() => navigate('/ace/department-boards')}>View on Department Boards →</button>
+                </div>
+              )}
+            </article>
+          )) : <div className="sg-empty">No real suggestions saved yet. Submit one on the left!</div>}
+        </section>
+      </div>
     </div>
   )
 }

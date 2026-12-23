@@ -1532,3 +1532,348 @@
     display: none;
   }
 }
+
+/* ==========================================================================
+   Premium Clients Directory Polish (Full-Width Aligned Executive Layout)
+   ========================================================================== */
+.clients-page {
+  margin-left: 0 !important;
+  width: 100% !important;
+  max-width: none !important;
+  padding: 26px 32px 52px !important;
+  background: var(--bg, #F5F4F0);
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+.clients-page.collapsed-main {
+  margin-left: 0 !important;
+  width: 100% !important;
+}
+
+.clients-page .page-header-v2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 0 0 20px;
+  border-bottom: 1px solid var(--border, #E5E4DF);
+  margin-bottom: 22px;
+}
+
+.clients-page .page-title-row h1 {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--text, #111827);
+}
+
+.clients-page .page-count-badge {
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1D4ED8;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 999px;
+  letter-spacing: 0.05em;
+}
+
+.clients-page .page-subtitle {
+  font-size: 13.5px;
+  color: var(--muted, #6B7280);
+}
+
+/* 4-Column Full-Width KPI Ribbon with Crisp Visible Icons */
+.clients-page .dash-kpi-ribbon {
+  display: grid !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  gap: 16px !important;
+  margin-bottom: 22px !important;
+  width: 100% !important;
+}
+
+@media (max-width: 1180px) {
+  .clients-page .dash-kpi-ribbon {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+}
+
+@media (max-width: 620px) {
+  .clients-page .dash-kpi-ribbon {
+    grid-template-columns: 1fr !important;
+  }
+}
+
+.clients-page .kpi-card {
+  display: flex !important;
+  align-items: flex-start !important;
+  gap: 14px !important;
+  background: var(--panel, #FFFFFF) !important;
+  border: 1px solid var(--border, #E5E4DF) !important;
+  border-radius: 16px !important;
+  padding: 18px 20px !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease !important;
+  min-height: auto !important;
+}
+
+.clients-page .kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px -6px rgba(15, 23, 42, 0.08) !important;
+  border-color: #D6D4CC !important;
+}
+
+.clients-page .kpi-icon-wrap {
+  width: 44px !important;
+  height: 44px !important;
+  border-radius: 12px !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  flex-shrink: 0 !important;
+}
+
+.clients-page .kpi-icon-wrap.icon-indigo {
+  background: linear-gradient(135deg, #2563EB, #1D4ED8) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25) !important;
+}
+
+.clients-page .kpi-icon-wrap.icon-emerald {
+  background: linear-gradient(135deg, #10B981, #059669) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(16, 185, 129, 0.25) !important;
+}
+
+.clients-page .kpi-icon-wrap.icon-purple {
+  background: linear-gradient(135deg, #8B5CF6, #6D28D9) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.25) !important;
+}
+
+.clients-page .kpi-icon-wrap.icon-rose {
+  background: linear-gradient(135deg, #F43F5E, #E11D48) !important;
+  color: #FFFFFF !important;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.24) !important;
+}
+
+.clients-page .kpi-content {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.clients-page .kpi-label {
+  font-size: 11px !important;
+  font-weight: 700 !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.06em !important;
+  color: #6B7280 !important;
+}
+
+.clients-page .kpi-number-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.clients-page .kpi-number {
+  font-size: 26px !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.03em !important;
+  color: var(--text, #111827) !important;
+  line-height: 1 !important;
+}
+
+.clients-page .kpi-sub-badge {
+  font-size: 11px !important;
+  font-weight: 600 !important;
+  padding: 2px 9px !important;
+  border-radius: 999px !important;
+  line-height: 1.4 !important;
+}
+
+.clients-page .kpi-sub-badge.badge-active {
+  background: #EFF6FF !important;
+  color: #1D4ED8 !important;
+  border: 1px solid #BFDBFE !important;
+}
+
+.clients-page .kpi-sub-badge.badge-emerald,
+.clients-page .kpi-sub-badge.badge-success {
+  background: #ECFDF5 !important;
+  color: #047857 !important;
+  border: 1px solid #A7F3D0 !important;
+}
+
+.clients-page .kpi-sub-badge.badge-purple {
+  background: #F5F3FF !important;
+  color: #6D28D9 !important;
+  border: 1px solid #DDD6FE !important;
+}
+
+.clients-page .kpi-sub-badge.badge-danger {
+  background: #FEF2F2 !important;
+  color: #B91C1C !important;
+  border: 1px solid #FECACA !important;
+}
+
+.clients-page .kpi-footer-note {
+  font-size: 12px !important;
+  color: #6B7280 !important;
+  line-height: 1.35 !important;
+}
+
+/* Search & Segmented Status Filter Bar */
+.clients-page .clients-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 20px;
+}
+
+.clients-page .clients-search-box {
+  max-width: 560px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: #FFFFFF;
+  border: 1px solid #E2E0D8;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+}
+
+.clients-page .clients-status-tabs {
+  background: #ECEBE5;
+  border: 1px solid #E2E0D8;
+  border-radius: 12px;
+  padding: 4px;
+}
+
+.clients-page .filter-pill {
+  padding: 6px 13px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.clients-page .filter-pill.active {
+  background: #FFFFFF;
+  color: #111827;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08);
+}
+
+/* Crisp 3-Column Client Grid */
+.clients-page .clients-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px;
+}
+
+@media (max-width: 1220px) {
+  .clients-page .clients-cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .clients-page .clients-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.clients-page .client-card {
+  background: #FFFFFF;
+  border: 1px solid #E5E4DF;
+  border-radius: 16px;
+  padding: 20px;
+  min-height: 220px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.2s ease, border-color 0.2s ease;
+}
+
+.clients-page .client-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 26px -10px rgba(15, 23, 42, 0.12);
+  border-color: #BFDBFE;
+}
+
+.clients-page .client-avatar-monogram {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #EFF6FF, #DBEAFE);
+  color: #1D4ED8;
+  border: 1px solid #BFDBFE;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.clients-page .client-card-name {
+  font-size: 15.5px;
+  font-weight: 750;
+  color: #111827;
+  letter-spacing: -0.01em;
+}
+
+.clients-page .client-industry-tag {
+  background: #F5F4F0;
+  border: 1px solid #E5E4DF;
+  color: #4B5563;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 9px;
+}
+
+.clients-page .client-status-pill.active {
+  background: #ECFDF5;
+  color: #047857;
+  border: 1px solid #A7F3D0;
+  font-size: 10.5px;
+  padding: 4px 10px;
+}
+
+.clients-page .client-card-footer {
+  border-top: 1px solid #EFEEE9;
+  padding-top: 14px;
+}
+
+.clients-page .btn-open-client-workspace {
+  background: #1D4ED8;
+  border-color: #1D4ED8;
+  border-radius: 9px;
+  padding: 8px 15px;
+  font-size: 12.5px;
+  font-weight: 650;
+  box-shadow: 0 2px 6px rgba(29, 78, 216, 0.22);
+}
+
+.clients-page .btn-open-client-workspace:hover {
+  background: #1E40AF;
+  border-color: #1E40AF;
+  box-shadow: 0 6px 14px rgba(29, 78, 216, 0.28);
+}
+
+.clients-page .client-icon-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  background: #F9F8F6;
+  border: 1px solid #E5E4DF;
+  color: #4B5563;
+}
+
+.clients-page .client-icon-btn:hover {
+  background: #EFF6FF;
+  border-color: #93C5FD;
+  color: #1D4ED8;
+}
+
+.clients-page .client-icon-btn.danger:hover {
+  background: #FEF2F2;
+  border-color: #FCA5A5;
+  color: #DC2626;
+}

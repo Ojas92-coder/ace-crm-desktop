@@ -30,9 +30,11 @@ import {
   Crown,
   Clock,
   UserPlus,
-  Settings
+  Settings,
+  Bot
 } from 'lucide-react'
 import './sidebar.css'
+import aceLogo from '../assets/ace-logo.png'
 import api from '../utils/api'
 import auth from '../utils/auth'
 import ThemeToggle from './ThemeToggle'
@@ -75,6 +77,8 @@ export default function Sidebar({ collapsed = false, onToggle }) {
   const [myWorkCount, setMyWorkCount] = useState(0)
   const [doneTodayUnseen, setDoneTodayUnseen] = useState(0)
   const [routeNotifyCounts, setRouteNotifyCounts] = useState({})
+  const [escalationsCount, setEscalationsCount] = useState(0)
+  const [salesDealsCount, setSalesDealsCount] = useState(0)
 
   // Clear route-specific unread notifications when user opens that feature page
   useEffect(() => {
@@ -99,14 +103,25 @@ export default function Sidebar({ collapsed = false, onToggle }) {
     const fetchCounts = async () => {
       try {
         const todayStr = getTodayKey()
-        const [chatRes, workRes, doneRes, notifRes] = await Promise.allSettled([
+        const [chatRes, workRes, doneRes, notifRes, escRes, salesRes] = await Promise.allSettled([
           api.get('/api/teams/status'),
           api.get('/api/tasks/my-work'),
           api.get(`/api/tasks/done-today?date=${todayStr}`),
           api.get('/api/notifications/sidebar-counts'),
+          api.get('/api/escalations'),
+          api.get('/api/sales/deals'),
         ])
         if (mounted && chatRes.status === 'fulfilled' && typeof chatRes.value?.unreadTotal === 'number') {
           setUnreadChatCount(chatRes.value.unreadTotal)
+        }
+        if (mounted && escRes.status === 'fulfilled') {
+          const escVal = escRes.value
+          const activeEsc = Number(escVal?.stats?.activeCount ?? (Array.isArray(escVal?.escalations) ? escVal.escalations.length : 0))
+          setEscalationsCount(activeEsc)
+        }
+        if (mounted && salesRes.status === 'fulfilled') {
+          const deals = Array.isArray(salesRes.value?.deals) ? salesRes.value.deals : []
+          setSalesDealsCount(deals.filter((d) => String(d.stage || '').toLowerCase() !== 'lost').length)
         }
         if (mounted && workRes.status === 'fulfilled') {
           const sections = workRes.value?.sections
@@ -191,18 +206,62 @@ export default function Sidebar({ collapsed = false, onToggle }) {
     return item.roles.some((r) => effectiveRoles.includes(r.toLowerCase()))
   }
 
-  const getBadgeCount = (path) => {
-    if (path === '/messages') return Math.max(unreadChatCount, Number(routeNotifyCounts['/messages'] || 0))
-    if (path === '/ace/my-work') return Math.max(myWorkCount, Number(routeNotifyCounts['/ace/my-work'] || 0))
-    if (path === '/ace/done-today') return doneTodayUnseen
-    return Number(routeNotifyCounts[path] || 0)
+  const getBadgeMeta = (path) => {
+    if (path === '/messages') {
+      const n = Math.max(unreadChatCount, Number(routeNotifyCounts['/messages'] || 0))
+      return n > 0 ? { count: n, bg: '#f97316', color: '#ffffff' } : null
+    }
+    if (path === '/ace/whatsapp-inbox') {
+      const n = Number(routeNotifyCounts['/ace/whatsapp-inbox'] || 0)
+      return n > 0 ? { count: n, bg: '#f97316', color: '#ffffff' } : null
+    }
+    if (path === '/ace/escalations') {
+      const n = Math.max(escalationsCount, Number(routeNotifyCounts['/ace/escalations'] || 0))
+      return n > 0 ? { count: n, bg: '#e11d48', color: '#ffffff' } : null
+    }
+    if (path === '/approvals') {
+      const n = Number(routeNotifyCounts['/approvals'] || 0)
+      return n > 0 ? { count: n, bg: '#f97316', color: '#ffffff' } : null
+    }
+    if (path === '/ace/done-today') {
+      const n = Math.max(doneTodayUnseen, Number(routeNotifyCounts['/ace/done-today'] || 0))
+      return n > 0 ? { count: n, bg: '#3f3f46', color: '#f4f4f5' } : null
+    }
+    if (path === '/ace/my-work') {
+      const n = Math.max(myWorkCount, Number(routeNotifyCounts['/ace/my-work'] || 0))
+      return n > 0 ? { count: n, bg: '#f97316', color: '#ffffff' } : null
+    }
+    if (path === '/ace/calls-followups') {
+      const n = Number(routeNotifyCounts['/ace/calls-followups'] || 0)
+      return n > 0 ? { count: n, bg: '#f97316', color: '#ffffff' } : null
+    }
+    if (path === '/ace/sales-leads-team') {
+      const n = Math.max(salesDealsCount, Number(routeNotifyCounts['/ace/sales-leads-team'] || 0))
+      return n > 0 ? { count: n, bg: '#27272a', color: '#e4e4e7' } : null
+    }
+    const n = Number(routeNotifyCounts[path] || 0)
+    return n > 0 ? { count: n, bg: '#f97316', color: '#ffffff' } : null
   }
 
   return (
     <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
-      <div className="brand" title="Ace OS // Ace Marketing Solutions">
-        <Zap size={20} strokeWidth={2.6} className="brand-icon-zap" />
-        <span className="brand-text">Ace OS</span>
+      <div className="sidebar-brand-row">
+        <div className="brand" title="Ace Marketing Solutions">
+          {collapsed ? (
+            <span className="brand-mini-a">A</span>
+          ) : (
+            <img src={aceLogo} alt="Ace Marketing Solutions" className="brand-logo-img" />
+          )}
+        </div>
+        <button
+          type="button"
+          className="collapse-btn-top"
+          onClick={onToggle}
+          aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        >
+          {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+        </button>
       </div>
 
       <nav className="menu">
@@ -213,7 +272,7 @@ export default function Sidebar({ collapsed = false, onToggle }) {
           title="Ask Ace AI Copilot (Ctrl+K)"
         >
           <div className="claude-icon-wrap">
-            <Sparkles size={15} strokeWidth={2.4} className="menu-icon claude-sparkle" />
+            <Bot size={16} strokeWidth={2.3} className="menu-icon claude-sparkle" />
           </div>
           <span className="label">{ACE_OS_TOP_AI.label}</span>
           <span className="ai-status-pill">AI</span>
@@ -238,32 +297,36 @@ export default function Sidebar({ collapsed = false, onToggle }) {
                   >
                     <Icon size={18} strokeWidth={2.2} className="menu-icon" />
                     <span className="label">{item.label}</span>
-                    {getBadgeCount(item.path) > 0 && (
-                      <span
-                        className="nav-unread-badge"
-                        style={{
-                          marginLeft: 'auto',
-                          minWidth: 20,
-                          height: 20,
-                          padding: '0 6px',
-                          borderRadius: 999,
-                          background: '#ef4444',
-                          color: '#ffffff',
-                          fontSize: 11,
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          lineHeight: 1,
-                          boxShadow: '0 2px 6px rgba(239, 68, 68, 0.35)',
-                          ...(collapsed
-                            ? { position: 'absolute', top: 6, right: 6, minWidth: 16, height: 16, padding: '0 4px', fontSize: 10 }
-                            : {}),
-                        }}
-                      >
-                        {getBadgeCount(item.path) > 99 ? '99+' : getBadgeCount(item.path)}
-                      </span>
-                    )}
+                    {(() => {
+                      const badge = getBadgeMeta(item.path)
+                      if (!badge) return null
+                      return (
+                        <span
+                          className="nav-unread-badge"
+                          style={{
+                            marginLeft: 'auto',
+                            minWidth: 22,
+                            height: 19,
+                            padding: '0 7px',
+                            borderRadius: 999,
+                            background: badge.bg,
+                            color: badge.color,
+                            fontSize: 10.5,
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            lineHeight: 1,
+                            flexShrink: 0,
+                            ...(collapsed
+                              ? { position: 'absolute', top: 4, right: 4, minWidth: 16, height: 16, padding: '0 4px', fontSize: 9.5 }
+                              : {}),
+                          }}
+                        >
+                          {badge.count > 99 ? '99+' : badge.count}
+                        </span>
+                      )
+                    })()}
                   </NavLink>
                 )
               })}
@@ -287,22 +350,19 @@ export default function Sidebar({ collapsed = false, onToggle }) {
           <div className="name">{user?.name || user?.username || 'Guest'}</div>
           <div className="role">{String(roles[0] || 'guest').toUpperCase()}</div>
         </div>
-        <div style={{ marginLeft: 'auto' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-            <ThemeToggle />
-            <button
-              onClick={() => {
-                const r = auth.getAuth()?.refresh
-                api.logout(r)
-                navigate('/login')
-              }}
-              className="btn-logout"
-              title="Sign Out"
-              aria-label="Sign Out"
-            >
-              <LogOut size={16} strokeWidth={2} />
-            </button>
-          </div>
+        <div style={{ marginLeft: collapsed ? 0 : 'auto', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <button
+            onClick={() => {
+              const r = auth.getAuth()?.refresh
+              api.logout(r)
+              navigate('/login')
+            }}
+            className="btn-logout"
+            title="Sign Out"
+            aria-label="Sign Out"
+          >
+            <LogOut size={16} strokeWidth={2} />
+          </button>
         </div>
       </div>
     </aside>

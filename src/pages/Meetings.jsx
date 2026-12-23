@@ -53,10 +53,13 @@ export default function Meetings({ collapsed }) {
   // New meeting form state
   const [meetingPlatform, setMeetingPlatform] = useState('teams') // 'teams' or 'google'
   const [newTitle, setNewTitle] = useState('')
-  const [newDateTime, setNewDateTime] = useState('')
+  const [newDate, setNewDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [newTime, setNewTime] = useState('11:00')
   const [newClient, setNewClient] = useState('')
   const [newLink, setNewLink] = useState('')
   const [creating, setCreating] = useState(false)
+  const [formError, setFormError] = useState('')
+  const [gcalConnected, setGcalConnected] = useState(false)
 
 
   const user = auth.getUser()
@@ -66,9 +69,10 @@ export default function Meetings({ collapsed }) {
   async function loadData() {
     setLoading(true)
     try {
-      const [mRes, cRes] = await Promise.all([
+      const [mRes, cRes, gRes] = await Promise.all([
         authFetch('/api/meetings'),
-        authFetch('/api/clients')
+        authFetch('/api/clients'),
+        authFetch('/api/meetings/google-calendar-status').catch(() => null),
       ])
       if (mRes.ok) {
         const mData = await mRes.json()
@@ -78,6 +82,10 @@ export default function Meetings({ collapsed }) {
         const cData = await cRes.json()
         setClients(Array.isArray(cData) ? cData : [])
         if (cData.length && !newClient) setNewClient(cData[0].name)
+      }
+      if (gRes?.ok) {
+        const gData = await gRes.json()
+        setGcalConnected(Boolean(gData?.connected))
       }
     } catch (e) {
       console.error('Error loading meetings:', e)
@@ -91,39 +99,72 @@ export default function Meetings({ collapsed }) {
     loadData()
   }, [])
 
+  async function handleConnectGoogleCalendar() {
+    try {
+      const res = await authFetch('/api/auth/google-calendar/url')
+      const data = await res.json().catch(() => ({}))
+      if (!data?.configured) {
+        alert('Add GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to ace-crm-backend/.env and restart the backend first.')
+        return
+      }
+      if (data?.url) {
+        window.open(data.url, '_blank', 'noopener,noreferrer')
+      }
+    } catch (err) {
+      alert(err.message || 'Could not start Google Calendar connection')
+    }
+  }
+
   async function handleCreateMeeting(e) {
     e.preventDefault()
-    if (!newTitle) return alert('Please enter meeting agenda / title')
+    setFormError('')
+    if (!newTitle.trim()) {
+      setFormError('Please enter a meeting agenda or topic.')
+      return
+    }
     setCreating(true)
     try {
-      let finalLink = newLink
-      if (!finalLink) {
-        if (meetingPlatform === 'teams') {
-          const randId = Math.random().toString(36).substring(2, 10)
-          finalLink = `https://teams.microsoft.com/l/meetup-join/19%3ameeting_${randId}@thread.v2/0`
-        } else {
-          finalLink = 'https://meet.google.com/new'
-        }
+      let finalLink = newLink.trim() || null
+      if (!finalLink && meetingPlatform === 'teams') {
+        const randId = Math.random().toString(36).substring(2, 10)
+        finalLink = `https://teams.microsoft.com/l/meetup-join/19%3ameeting_${randId}@thread.v2/0`
       }
 
+      const combinedDate = newDate
+        ? new Date(`${newDate}T${newTime || '11:00'}:00`)
+        : new Date(Date.now() + 3600 * 1000 * 24)
+      const isoDate = Number.isNaN(combinedDate.getTime())
+        ? new Date(Date.now() + 3600 * 1000 * 24).toISOString()
+        : combinedDate.toISOString()
+
+      const matchedClient = clients.find(c => c.name === newClient)
       const res = await authFetch('/api/meetings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          description: `${newTitle} [Client: ${newClient || 'General'}]`,
-          dateTime: newDateTime ? new Date(newDateTime) : new Date(Date.now() + 3600 * 1000 * 24),
+          title: newTitle.trim(),
+          description: `${newTitle.trim()} [Client: ${newClient || 'General'}]`,
+          clientId: matchedClient?._id || matchedClient?.id || undefined,
+          dateTime: isoDate,
           status: 'scheduled',
+          platform: meetingPlatform,
+          meetingLink: finalLink,
           calendarEventId: finalLink
         })
       })
-      if (!res.ok) throw new Error('Failed to create meeting')
+      if (!res.ok) {
+        const errBody = await res.json().catch(() => ({}))
+        const serverMsg = errBody?.message || errBody?.error || `Server error (${res.status}). Please check backend or retry.`
+        setFormError(serverMsg)
+        return
+      }
       setShowCreateModal(false)
       setNewTitle('')
-      setNewDateTime('')
       setNewLink('')
+      setFormError('')
       loadData()
     } catch (e) {
-      alert(e.message || 'Error creating meeting')
+      setFormError(e.message || 'Could not reach server to schedule meeting.')
     } finally {
       setCreating(false)
     }
@@ -173,6 +214,35 @@ export default function Meetings({ collapsed }) {
         </div>
 
         <div className="page-header-actions">
+          {gcalConnected ? (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 6,
+                padding: '7px 12px',
+                borderRadius: 999,
+                background: 'rgba(16, 185, 129, 0.14)',
+                color: '#047857',
+                fontSize: 12,
+                fontWeight: 700,
+              }}
+            >
+              <CheckCircle2 size={14} />
+              <span>Google Meet Ready</span>
+            </span>
+          ) : (
+            <button
+              type="button"
+              className="btn-dash-action"
+              onClick={handleConnectGoogleCalendar}
+              title="Connect Google Calendar for real Meet link auto-generation"
+            >
+              <Calendar size={14} />
+              <span>Connect Google Calendar</span>
+            </button>
+          )}
+
           <button
             type="button"
             className="btn-dash-action"
@@ -439,17 +509,72 @@ export default function Meetings({ collapsed }) {
                 />
               </div>
 
-              <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--muted)' }}>
-                  DATE & TIME
-                </label>
-                <input
-                  type="datetime-local"
-                  value={newDateTime}
-                  onChange={e => setNewDateTime(e.target.value)}
-                  style={{ width: '100%', padding: '9px 12px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--card-2)', color: 'var(--text)', boxSizing: 'border-box' }}
-                />
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, letterSpacing: '0.04em', marginBottom: 6, color: 'var(--muted)' }}>
+                    DATE
+                  </label>
+                  <input
+                    type="date"
+                    value={newDate}
+                    onChange={e => setNewDate(e.target.value)}
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      border: '1px solid var(--border)',
+                      background: 'var(--card-2)',
+                      color: 'var(--text)',
+                      fontSize: 13.5,
+                      fontFamily: 'inherit',
+                      fontWeight: 500,
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
+                <div>
+                  <label style={{ display: 'block', fontSize: 11.5, fontWeight: 700, letterSpacing: '0.04em', marginBottom: 6, color: 'var(--muted)' }}>
+                    TIME
+                  </label>
+                  <input
+                    type="time"
+                    value={newTime}
+                    onChange={e => setNewTime(e.target.value)}
+                    required
+                    style={{
+                      width: '100%',
+                      padding: '10px 12px',
+                      borderRadius: 10,
+                      border: '1px solid var(--border)',
+                      background: 'var(--card-2)',
+                      color: 'var(--text)',
+                      fontSize: 13.5,
+                      fontFamily: 'inherit',
+                      fontWeight: 500,
+                      boxSizing: 'border-box',
+                      outline: 'none',
+                    }}
+                  />
+                </div>
               </div>
+
+              {formError && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 10,
+                    background: 'rgba(220, 38, 38, 0.1)',
+                    border: '1px solid rgba(220, 38, 38, 0.3)',
+                    color: '#dc2626',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  {formError}
+                </div>
+              )}
 
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6, color: 'var(--muted)' }}>

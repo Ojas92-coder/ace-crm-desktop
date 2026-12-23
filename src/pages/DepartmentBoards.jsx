@@ -168,7 +168,7 @@ export default function DepartmentBoards({ collapsed }) {
         res = await authFetch(`/api/tasks/${tid}/move`, {
           method: 'PATCH',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ boardColumn: targetColumn }),
+          body: JSON.stringify({ targetColumn, boardColumn: targetColumn }),
         });
       }
       if (!res.ok) {

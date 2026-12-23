@@ -1,31 +1,86 @@
-import React, { useEffect, useState } from 'react'
-import { TrendingUp, Plus, RefreshCw, PhoneCall, X } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { Plus, X } from 'lucide-react'
 import { authFetch } from '../utils/api'
-import '../components/dashboard.css'
+import './sales-pipeline.css'
 
 const STAGES = [
-  { id: 'new', label: 'New', color: '#6366f1' },
-  { id: 'contacted', label: 'Contacted', color: '#3b82f6' },
-  { id: 'proposal', label: 'Proposal', color: '#8b5cf6' },
-  { id: 'negotiation', label: 'Negotiation', color: '#f59e0b' },
-  { id: 'won', label: 'Won', color: '#10b981' },
-  { id: 'lost', label: 'Lost', color: '#ef4444' },
+  { id: 'new', label: 'New', dot: '#9ca3af' },
+  { id: 'contacted', label: 'Contacted', dot: '#3b82f6' },
+  { id: 'meeting_set', label: 'Meeting set', dot: '#8b5cf6' },
+  { id: 'proposal', label: 'Proposal sent', dot: '#f97316' },
+  { id: 'negotiation', label: 'Negotiation', dot: '#ec4899' },
+  { id: 'won', label: 'Won', dot: '#16a34a' },
 ]
 
+function normalizeStage(stage) {
+  const s = String(stage || 'new').toLowerCase().trim()
+  if (s === 'meeting' || s === 'meeting_set' || s === 'meeting scheduled') return 'meeting_set'
+  if (s === 'proposal' || s === 'proposal_sent' || s === 'proposal sent') return 'proposal'
+  if (s === 'contacted') return 'contacted'
+  if (s === 'negotiation') return 'negotiation'
+  if (s === 'won' || s === 'closed_won') return 'won'
+  return 'new'
+}
+
+function serviceTagClass(service) {
+  const s = String(service || '').toLowerCase()
+  if (s.includes('web')) return 'website'
+  if (s.includes('video') || s.includes('reel') || s.includes('shoot')) return 'video'
+  if (s.includes('lead') || s.includes('ad') || s.includes('perf')) return 'leadgen'
+  return 'smm'
+}
+
+function getInitials(name) {
+  if (!name) return 'UN'
+  const parts = String(name).trim().split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase()
+  return parts[0].slice(0, 2).toUpperCase()
+}
+
+function formatCompactINR(val) {
+  const n = Number(val) || 0
+  if (n >= 1000) {
+    const k = n / 1000
+    return `₹${Number.isInteger(k) ? k : k.toFixed(1)}k`
+  }
+  return `₹${n.toLocaleString('en-IN')}`
+}
+
+function formatINR(val) {
+  return `₹${(Number(val) || 0).toLocaleString('en-IN')}`
+}
+
 export default function SalesPipeline({ collapsed }) {
+  const navigate = useNavigate()
   const [deals, setDeals] = useState([])
   const [loading, setLoading] = useState(true)
+  const [ownerFilter, setOwnerFilter] = useState('all')
+  const [draggingId, setDraggingId] = useState(null)
+  const [overStage, setOverStage] = useState(null)
   const [showModal, setShowModal] = useState(false)
-  const [form, setForm] = useState({ leadName: '', companyName: '', phone: '', serviceInterest: 'SMM + Ads', monthlyValue: 25000, oneTimeValue: 0 })
+  const [saving, setSaving] = useState(false)
+  const [form, setForm] = useState({
+    leadName: '',
+    companyName: '',
+    phone: '',
+    source: 'Meta form',
+    serviceInterest: 'SMM',
+    monthlyValue: 25000,
+    oneTimeValue: 0,
+  })
 
   async function loadDeals() {
     setLoading(true)
     try {
       const res = await authFetch('/api/sales/deals')
       if (res.ok) {
-        const d = await res.json()
-        setDeals(Array.isArray(d.deals) ? d.deals : [])
+        const data = await res.json()
+        const list = Array.isArray(data?.deals) ? data.deals : []
+        setDeals(list.filter(d => String(d.stage || '').toLowerCase() !== 'lost'))
       }
+    } catch (err) {
+      console.error('SalesPipeline load error:', err)
     } finally {
       setLoading(false)
     }
@@ -35,107 +90,341 @@ export default function SalesPipeline({ collapsed }) {
     loadDeals()
   }, [])
 
-  async function handleCreate(e) {
-    e.preventDefault()
-    if (!form.leadName.trim()) return
-    const res = await authFetch('/api/sales/deals', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
+  // Owner pills computed from REAL deals
+  const ownerCounts = useMemo(() => {
+    const map = new Map()
+    deals.forEach(d => {
+      const owner = d.owner_name || d.ownerName || 'Unassigned'
+      map.set(owner, (map.get(owner) || 0) + 1)
     })
-    if (res.ok) {
-      setShowModal(false)
-      setForm({ leadName: '', companyName: '', phone: '', serviceInterest: 'SMM + Ads', monthlyValue: 25000, oneTimeValue: 0 })
-      loadDeals()
+    return Array.from(map.entries()).sort((a, b) => b[1] - a[1])
+  }, [deals])
+
+  const filteredDeals = useMemo(() => {
+    if (ownerFilter === 'all') return deals
+    return deals.filter(d => (d.owner_name || d.ownerName || 'Unassigned') === ownerFilter)
+  }, [deals, ownerFilter])
+
+  // Real KPI stats computed from deals
+  const kpis = useMemo(() => {
+    const sourceSet = new Set(deals.map(d => d.source).filter(Boolean))
+    const meetings = deals.filter(d => normalizeStage(d.stage) === 'meeting_set').length
+    const conversion = deals.filter(d => ['proposal', 'negotiation'].includes(normalizeStage(d.stage))).length
+    const wonList = deals.filter(d => normalizeStage(d.stage) === 'won')
+    const wonValue = wonList.reduce((acc, d) => acc + (Number(d.monthly_value) || 0), 0)
+    const openValue = deals
+      .filter(d => normalizeStage(d.stage) !== 'won')
+      .reduce((acc, d) => acc + (Number(d.monthly_value) || 0), 0)
+
+    return {
+      totalDeals: deals.length,
+      sourcesCount: sourceSet.size,
+      meetings,
+      conversion,
+      wonCount: wonList.length,
+      wonValue,
+      openValue,
+    }
+  }, [deals])
+
+  async function handleMove(dealId, nextStage) {
+    const target = deals.find(d => String(d.id || d._id) === String(dealId))
+    if (!target || normalizeStage(target.stage) === nextStage) return
+
+    // Optimistic UI update
+    setDeals(prev =>
+      prev.map(d => (String(d.id || d._id) === String(dealId) ? { ...d, stage: nextStage } : d))
+    )
+
+    try {
+      const res = await authFetch(`/api/sales/deals/${dealId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ stage: nextStage, markCalled: nextStage !== 'new' }),
+      })
+      if (!res.ok) await loadDeals()
+    } catch {
+      await loadDeals()
     }
   }
 
-  async function handleMove(id, stage) {
-    await authFetch(`/api/sales/deals/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stage, markCalled: stage !== 'new' }),
-    })
-    loadDeals()
+  async function handleCreate(e) {
+    e.preventDefault()
+    if (!form.leadName.trim()) return
+    setSaving(true)
+    try {
+      const res = await authFetch('/api/sales/deals', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...form,
+          monthlyValue: Number(form.monthlyValue) || 0,
+          oneTimeValue: Number(form.oneTimeValue) || 0,
+        }),
+      })
+      if (res.ok) {
+        setShowModal(false)
+        setForm({
+          leadName: '',
+          companyName: '',
+          phone: '',
+          source: 'Meta form',
+          serviceInterest: 'SMM',
+          monthlyValue: 25000,
+          oneTimeValue: 0,
+        })
+        await loadDeals()
+      }
+    } finally {
+      setSaving(false)
+    }
   }
 
   return (
-    <div className={`dash-page-wrapper ${collapsed ? 'collapsed-main' : ''}`} style={{ padding: '24px 28px' }}>
-      <header className="page-header-v2" style={{ marginBottom: 20 }}>
-        <div className="page-header-left">
-          <div className="page-title-row">
-            <h1>Sales Pipeline</h1>
-            <span className="page-count-badge" style={{ background: 'rgba(16, 185, 129, 0.14)', color: '#10b981' }}>
-              5-MIN SLA + WON → ONBOARDING
-            </span>
-          </div>
-          <p className="page-subtitle">Track agency deals from New lead → Contacted → Proposal → Negotiation → Won</p>
+    <div className={`sp-page ${collapsed ? 'collapsed-main' : ''}`}>
+      {/* Header */}
+      <header className="sp-header">
+        <div className="sp-header-left">
+          <h1>Sales pipeline</h1>
+          <p>Ace&apos;s own leads, separate from client CRMs · drag cards to change stage</p>
         </div>
-        <div className="page-header-actions" style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="btn-dash-action" onClick={loadDeals}><RefreshCw size={14} /> <span>Refresh</span></button>
-          <button type="button" className="btn-primary" onClick={() => setShowModal(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Plus size={15} /> <span>Add Deal</span>
+
+        <div className="sp-header-right">
+          <button
+            type="button"
+            className="sp-btn-outline"
+            onClick={() => navigate('/ace/sales-leads-team')}
+          >
+            Leads inbox &amp; team
+          </button>
+          <button
+            type="button"
+            className="sp-btn-primary"
+            onClick={() => setShowModal(true)}
+          >
+            <Plus size={15} strokeWidth={2.5} />
+            <span>Add lead</span>
           </button>
         </div>
       </header>
 
+      {/* 5 KPI Summary Cards */}
+      <section className="sp-kpi-row">
+        <div className="sp-kpi-card">
+          <span className="sp-kpi-label">New leads</span>
+          <span className="sp-kpi-num">{kpis.totalDeals}</span>
+          <span className="sp-kpi-sub">
+            {kpis.sourcesCount > 0 ? `from ${kpis.sourcesCount} source${kpis.sourcesCount === 1 ? '' : 's'}` : 'active pipeline'}
+          </span>
+        </div>
+
+        <div className="sp-kpi-card">
+          <span className="sp-kpi-label">Meetings scheduled</span>
+          <span className="sp-kpi-num">{kpis.meetings}</span>
+          <span className="sp-kpi-sub">in pipeline now</span>
+        </div>
+
+        <div className="sp-kpi-card peach">
+          <span className="sp-kpi-label">Conversion stage</span>
+          <span className="sp-kpi-num">{kpis.conversion}</span>
+          <span className="sp-kpi-sub">proposal + negotiation</span>
+        </div>
+
+        <div className="sp-kpi-card mint">
+          <span className="sp-kpi-label">Won</span>
+          <span className="sp-kpi-num">{kpis.wonCount}</span>
+          <span className="sp-kpi-sub">{formatINR(kpis.wonValue)}/mo added</span>
+        </div>
+
+        <div className="sp-kpi-card">
+          <span className="sp-kpi-label">Open pipeline value</span>
+          <span className="sp-kpi-num">{formatINR(kpis.openValue)}</span>
+          <span className="sp-kpi-sub">per month</span>
+        </div>
+      </section>
+
+      {/* Owner Filter Pills */}
+      <div className="sp-filter-row">
+        <div className="sp-owner-pills">
+          <button
+            type="button"
+            className={`sp-owner-pill ${ownerFilter === 'all' ? 'active' : ''}`}
+            onClick={() => setOwnerFilter('all')}
+          >
+            All {deals.length}
+          </button>
+          {ownerCounts.map(([owner, count]) => (
+            <button
+              key={owner}
+              type="button"
+              className={`sp-owner-pill ${ownerFilter === owner ? 'active' : ''}`}
+              onClick={() => setOwnerFilter(owner)}
+            >
+              {owner} · {count}
+            </button>
+          ))}
+        </div>
+        <div className="sp-tip">Tip: drag a card to the next stage</div>
+      </div>
+
+      {/* Kanban Board */}
       {loading ? (
-        <div className="card" style={{ padding: 48, textAlign: 'center', color: 'var(--muted)' }}>Loading sales pipeline...</div>
+        <div className="sp-kpi-card" style={{ padding: 48, textAlign: 'center', color: '#6b7280' }}>
+          Loading real sales pipeline...
+        </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, alignItems: 'start' }}>
-          {STAGES.map((st) => {
-            const list = deals.filter((d) => d.stage === st.id)
-            const sum = list.reduce((a, b) => a + Number(b.monthly_value || 0), 0)
+        <section className="sp-board">
+          {STAGES.map(stage => {
+            const list = filteredDeals.filter(d => normalizeStage(d.stage) === stage.id)
+            const sum = list.reduce((acc, d) => acc + (Number(d.monthly_value) || 0), 0)
+            const isOver = overStage === stage.id
             return (
-              <div key={st.id} className="card" style={{ padding: 12 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, paddingBottom: 8, borderBottom: '1px solid var(--border)' }}>
-                  <span style={{ fontWeight: 700, fontSize: 13 }}>{st.label} ({list.length})</span>
-                  <span style={{ fontSize: 11, fontWeight: 700, color: st.color }}>₹{sum.toLocaleString('en-IN')}/mo</span>
+              <div
+                key={stage.id}
+                className={`sp-col ${isOver ? 'is-over' : ''}`}
+                onDragOver={e => {
+                  e.preventDefault()
+                  setOverStage(stage.id)
+                }}
+                onDragLeave={() => setOverStage(prev => (prev === stage.id ? null : prev))}
+                onDrop={e => {
+                  e.preventDefault()
+                  setOverStage(null)
+                  const droppedId = e.dataTransfer.getData('text/plain') || draggingId
+                  if (droppedId) handleMove(droppedId, stage.id)
+                  setDraggingId(null)
+                }}
+              >
+                <div className="sp-col-head">
+                  <div className="sp-col-title-row">
+                    <span className="sp-col-name">
+                      <span className="sp-col-dot" style={{ background: stage.dot }} />
+                      <span>{stage.label}</span>
+                    </span>
+                    <span className="sp-col-count">{list.length}</span>
+                  </div>
+                  <div className="sp-col-sum">{formatINR(sum)}/mo</div>
                 </div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  {list.map((d) => (
-                    <div key={d.id} style={{ padding: 10, borderRadius: 8, background: 'var(--bg-elevated)', border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 5 }}>
-                      <div style={{ fontWeight: 700, fontSize: 13 }}>{d.company_name || d.lead_name}</div>
-                      <div style={{ fontSize: 11, color: 'var(--muted)' }}>{d.service_interest} • {d.owner_name || 'Unassigned'}</div>
-                      <div style={{ fontSize: 12, fontWeight: 700, color: '#10b981' }}>
-                        ₹{Number(d.monthly_value || 0).toLocaleString('en-IN')}/mo
-                        {Number(d.one_time_value || 0) > 0 ? ` + ₹${Number(d.one_time_value).toLocaleString('en-IN')}` : ''}
+
+                {list.map(deal => {
+                  const dealId = deal.id || deal._id
+                  const title = deal.company_name || deal.lead_name || 'Untitled Lead'
+                  const service = deal.service_interest || 'SMM'
+                  const source = deal.source || ''
+                  const owner = deal.owner_name || deal.ownerName || 'Unassigned'
+                  const footText = deal.next_action || deal.notes || deal.phone || ''
+                  return (
+                    <article
+                      key={dealId}
+                      draggable
+                      className={`sp-card ${String(draggingId) === String(dealId) ? 'is-dragging' : ''}`}
+                      onDragStart={e => {
+                        setDraggingId(dealId)
+                        e.dataTransfer.setData('text/plain', String(dealId))
+                      }}
+                      onDragEnd={() => {
+                        setDraggingId(null)
+                        setOverStage(null)
+                      }}
+                    >
+                      <div className="sp-card-title">{title}</div>
+                      <div className="sp-tags">
+                        <span className={`sp-tag ${serviceTagClass(service)}`}>{service}</span>
+                        {source && <span className="sp-tag source">{source}</span>}
                       </div>
-                      <select
-                        value={d.stage}
-                        onChange={(e) => handleMove(d.id, e.target.value)}
-                        style={{ marginTop: 4, fontSize: 11, padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--text)' }}
-                      >
-                        {STAGES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-                      </select>
-                    </div>
-                  ))}
-                  {list.length === 0 && <div style={{ padding: 16, textAlign: 'center', fontSize: 12, color: 'var(--muted)' }}>Empty</div>}
-                </div>
+                      <div className="sp-card-owner-row">
+                        <span className="sp-owner">
+                          <span className="sp-owner-avatar">{getInitials(owner)}</span>
+                          <span>{owner}</span>
+                        </span>
+                        <span className="sp-value">{formatCompactINR(deal.monthly_value)}</span>
+                      </div>
+                      {footText && (
+                        <div className={`sp-card-foot ${stage.id === 'new' && !deal.called_at ? 'urgent' : ''}`}>
+                          {footText}
+                        </div>
+                      )}
+                    </article>
+                  )
+                })}
+
+                {list.length === 0 && <div className="sp-empty">Drop lead here</div>}
               </div>
             )
           })}
-        </div>
+        </section>
       )}
 
+      {/* Add Lead Modal */}
       {showModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
-          <div className="card" style={{ width: '100%', maxWidth: 460, padding: 24 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>New Sales Deal</h3>
-              <button type="button" onClick={() => setShowModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
+        <div className="sp-modal-backdrop" onClick={() => setShowModal(false)}>
+          <div className="sp-modal-card" onClick={e => e.stopPropagation()}>
+            <div className="sp-modal-head">
+              <h3>New Sales Lead</h3>
+              <button type="button" className="sp-modal-close" onClick={() => setShowModal(false)}>
+                <X size={18} />
+              </button>
             </div>
-            <form onSubmit={handleCreate} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input type="text" required placeholder="Lead / Contact Name *" value={form.leadName} onChange={(e) => setForm((f) => ({ ...f, leadName: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }} />
-              <input type="text" placeholder="Company / Brand Name" value={form.companyName} onChange={(e) => setForm((f) => ({ ...f, companyName: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <input type="number" placeholder="Monthly Value (₹)" value={form.monthlyValue} onChange={(e) => setForm((f) => ({ ...f, monthlyValue: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }} />
-                <input type="number" placeholder="One-Time Value (₹)" value={form.oneTimeValue} onChange={(e) => setForm((f) => ({ ...f, oneTimeValue: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }} />
+            <form className="sp-modal-form" onSubmit={handleCreate}>
+              <input
+                type="text"
+                required
+                className="sp-input"
+                placeholder="Lead / Contact Name *"
+                value={form.leadName}
+                onChange={e => setForm(f => ({ ...f, leadName: e.target.value }))}
+              />
+              <input
+                type="text"
+                className="sp-input"
+                placeholder="Company / Brand Name"
+                value={form.companyName}
+                onChange={e => setForm(f => ({ ...f, companyName: e.target.value }))}
+              />
+              <input
+                type="text"
+                className="sp-input"
+                placeholder="Phone Number"
+                value={form.phone}
+                onChange={e => setForm(f => ({ ...f, phone: e.target.value }))}
+              />
+              <div className="sp-modal-grid">
+                <input
+                  type="number"
+                  className="sp-input"
+                  placeholder="Monthly Value (₹)"
+                  value={form.monthlyValue}
+                  onChange={e => setForm(f => ({ ...f, monthlyValue: e.target.value }))}
+                />
+                <input
+                  type="number"
+                  className="sp-input"
+                  placeholder="One-Time Value (₹)"
+                  value={form.oneTimeValue}
+                  onChange={e => setForm(f => ({ ...f, oneTimeValue: e.target.value }))}
+                />
               </div>
-              <input type="text" placeholder="Service Interest (e.g. SMM + Website)" value={form.serviceInterest} onChange={(e) => setForm((f) => ({ ...f, serviceInterest: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }} />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 6 }}>
-                <button type="button" className="btn-dash-action" onClick={() => setShowModal(false)}>Cancel</button>
-                <button type="submit" className="btn-primary">Create Deal</button>
+              <div className="sp-modal-grid">
+                <input
+                  type="text"
+                  className="sp-input"
+                  placeholder="Service (SMM, Website, Video)"
+                  value={form.serviceInterest}
+                  onChange={e => setForm(f => ({ ...f, serviceInterest: e.target.value }))}
+                />
+                <input
+                  type="text"
+                  className="sp-input"
+                  placeholder="Source (Meta form, Website)"
+                  value={form.source}
+                  onChange={e => setForm(f => ({ ...f, source: e.target.value }))}
+                />
+              </div>
+              <div className="sp-modal-actions">
+                <button type="button" className="sp-btn-outline" onClick={() => setShowModal(false)}>Cancel</button>
+                <button type="submit" className="sp-btn-primary" disabled={saving}>
+                  {saving ? 'Adding...' : 'Create Lead'}
+                </button>
               </div>
             </form>
           </div>

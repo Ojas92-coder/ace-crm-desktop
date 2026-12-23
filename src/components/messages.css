@@ -618,3 +618,175 @@
     min-height: 480px;
   }
 }
+
+/* ==========================================================================
+   Premium Chat Typography, Bubbles & Hover Reaction Pill
+   ========================================================================== */
+.conv-messages {
+  padding: 20px 24px !important;
+  gap: 14px !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+}
+
+.msg-row .msg-bubble {
+  border-radius: 16px !important;
+  padding: 11px 15px !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.05) !important;
+  border: 1px solid var(--border, #e5e4df) !important;
+  transition: box-shadow 0.16s ease, transform 0.16s ease !important;
+}
+
+.msg-row.msg-in .msg-bubble {
+  border-top-left-radius: 6px !important;
+  background: var(--panel, #ffffff) !important;
+}
+
+.msg-row.msg-out .msg-bubble {
+  border-top-right-radius: 6px !important;
+  border-color: transparent !important;
+}
+
+.msg-row .msg-from {
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em !important;
+  margin-bottom: 4px !important;
+  text-transform: capitalize;
+}
+
+.msg-row .msg-text {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-size: 14px !important;
+  line-height: 1.52 !important;
+  letter-spacing: -0.005em !important;
+  font-weight: 450 !important;
+}
+
+.msg-row .msg-time {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-size: 10.5px !important;
+  font-weight: 500 !important;
+  letter-spacing: 0.01em !important;
+  margin-top: 5px !important;
+  opacity: 0.72 !important;
+}
+
+.msg-sender-avatar {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-weight: 700 !important;
+  font-size: 12px !important;
+  border-radius: 12px !important;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06) !important;
+}
+
+/* Reaction Chips & Hover Action Pill */
+.msg-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+  min-height: 24px;
+}
+
+.msg-reaction-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border, #e5e4df);
+  background: var(--panel, #ffffff);
+  color: var(--text, #111827);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.msg-reaction-chip:hover {
+  transform: translateY(-1px);
+  border-color: #93c5fd;
+}
+
+.msg-reaction-chip.is-mine {
+  background: rgba(99, 102, 241, 0.12);
+  border-color: rgba(99, 102, 241, 0.45);
+}
+
+.msg-react-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 4px;
+  border-radius: 999px;
+  background: var(--panel, #ffffff);
+  border: 1px solid var(--border, #e5e4df);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.08);
+  opacity: 0;
+  transform: translateY(2px);
+  pointer-events: none;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.msg-row:hover .msg-react-bar,
+.msg-react-bar:focus-within {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+
+.msg-react-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--muted, #6b7280);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, transform 0.12s ease;
+}
+
+.msg-react-btn:hover {
+  background: var(--bg-subtle, #f3f2ee);
+  color: var(--react-color, var(--text, #111827));
+  transform: scale(1.1);
+}
+
+.msg-react-btn.danger:hover {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
+}
+
+.msg-react-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--border, #e5e4df);
+  margin: 0 2px;
+}
+
+/* Composer Input Bar */
+.msg-input {
+  padding: 12px 18px !important;
+  gap: 10px !important;
+  background: var(--panel, #ffffff) !important;
+}
+
+.msg-input input[type="text"],
+.msg-input textarea {
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif !important;
+  font-size: 13.5px !important;
+  border-radius: 12px !important;
+  padding: 10px 14px !important;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
+}
+
+.msg-input .btn-msg-send {
+  border-radius: 11px !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif !important;
+  font-weight: 600 !important;
+  padding: 0 18px !important;
+}

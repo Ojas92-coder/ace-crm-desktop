@@ -62,7 +62,6 @@ export const ACE_OS_SECTIONS = [
     section: 'Clients',
     items: [
       { path: '/clients', label: 'Clients', icon: 'building', implemented: true },
-      { path: '/onboarding', label: 'Onboarding matrix', icon: 'compass', implemented: true },
       {
         path: '/ace/suggestions',
         label: 'Suggestions',
@@ -79,7 +78,6 @@ export const ACE_OS_SECTIONS = [
         description: 'Meta, Google, and Website leads where clients mark Good / Bad / Not picked / Converted.',
         highlights: ['48h unmarked reminder', 'Monday quality report', 'Campaign quality %'],
       },
-      { path: '/analytics', label: 'Ad analytics & spend', icon: 'trending', implemented: true },
       {
         path: '/ace/files-drive',
         label: 'Files · Google Drive',

@@ -502,26 +502,7 @@ export default function ClaudeCopilotDrawer() {
         </button>
       )}
 
-      {/* ✦ Omnipresent Floating Copilot Trigger */}
-      <button
-        type="button"
-        className={`claude-copilot-floating-btn ${isOpen ? 'active' : ''}`}
-        onClick={() => {
-          setIsOpen(!isOpen)
-          if (!isOpen) setTimeout(() => inputRef.current?.focus(), 120)
-        }}
-        title="Open Ace AI CRM Agent (⌘K)"
-        aria-label="Open Ace AI CRM Agent"
-      >
-        <span className="copilot-sparkle-icon">
-          <Sparkles size={15} strokeWidth={2.4} />
-        </span>
-        <span className="copilot-btn-text">{loading && !isOpen ? 'Ace AI Working...' : 'Ace AI'}</span>
-        <kbd className="copilot-kbd-pill">⌘K</kbd>
-        <span className="copilot-beacon-dot"></span>
-      </button>
-
-      {/* Slide-Out AI Copilot Drawer (Non-blocking: left CRM remains 100% interactive) */}
+      {/* Slide-Out AI Copilot Drawer (opened via sidebar Ask Ace AI button or Ctrl/Cmd+K) */}
       <div className={`claude-drawer-backdrop ${isOpen ? 'visible' : ''}`}>
         <aside
           className={`claude-drawer-container ${isOpen ? 'open' : ''} ${isResizing ? 'resizing' : ''}`}
