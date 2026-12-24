@@ -1,20 +1,18 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { Users as UsersIcon, Plus, Sparkles, RefreshCw, ShieldAlert, Building2, KeyRound } from 'lucide-react'
+import { Plus, KeyRound } from 'lucide-react'
 import UserTable from '../components/UserTable'
 import { authFetch } from '../utils/api'
 import auth from '../utils/auth'
 import '../components/users.css'
-import '../components/dashboard.css'
 
 export default function Users({ collapsed }) {
   const navigate = useNavigate()
   const [refresh, setRefresh] = useState(0)
-  const [refreshing, setRefreshing] = useState(false)
-  const [triggerNewUser, setTriggerNewUser] = useState(false)
-  const [clientCreds, setClientCreds] = useState([])
+  const [focusFormNonce, setFocusFormNonce] = useState(0)
+  const [clientCreds, setClientCreds] = React.useState([])
 
-  useEffect(() => {
+  React.useEffect(() => {
     authFetch('/api/clients/portal-credentials')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
@@ -25,131 +23,88 @@ export default function Users({ collapsed }) {
 
   const current = auth.getUser()
   const currentRoles = current?.roles || (current?.role ? [current.role] : [])
-  const isAdmin = currentRoles.some(r => typeof r === 'string' && ['admin', 'superadmin'].includes(r.toLowerCase()))
-
-  const handleRefresh = () => {
-    setRefreshing(true)
-    setRefresh(r => r + 1)
-    setTimeout(() => setRefreshing(false), 500)
-  }
+  const isAdmin = currentRoles.some((r) => typeof r === 'string' && ['admin', 'superadmin', 'founder'].includes(r.toLowerCase()))
 
   return (
-    <div className={`users-page ${collapsed ? 'collapsed-main' : ''}`}>
-      {/* 1. Executive Page Header */}
-      <header className="page-header-v2">
-        <div className="page-header-left">
-          <div className="page-title-row">
-            <h1>User & Workforce Management</h1>
-            <span className="page-count-badge">ACCESS CONTROL</span>
-          </div>
-          <p className="page-subtitle">
-            Manage team members, department hierarchy, reporting heads, roles, and platform permissions
+    <div className={`te-page ${collapsed ? 'collapsed-main' : ''}`}>
+      {/* Header */}
+      <header className="te-header">
+        <div>
+          <h1 className="te-title">Team &amp; employees</h1>
+          <p className="te-subtitle">
+            Add, update and offboard team members. Access, boards and WhatsApp alerts are set up automatically.
           </p>
         </div>
 
-        <div className="page-header-actions">
+        {isAdmin && (
           <button
             type="button"
-            className="btn-dash-action"
-            onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
-            title="Ask Ace AI about team workforce"
+            className="te-btn-primary"
+            onClick={() => setFocusFormNonce((n) => n + 1)}
           >
-            <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Ask Ace AI</span>
+            <Plus size={16} strokeWidth={2.5} />
+            <span>Add employee</span>
           </button>
-
-          <button
-            type="button"
-            className="btn-dash-action"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            title="Refresh team members"
-          >
-            <RefreshCw size={14} className={refreshing ? 'spin-icon' : ''} />
-            <span>Refresh</span>
-          </button>
-
-          {isAdmin && (
-            <button
-              type="button"
-              className="btn-dash-primary"
-              onClick={() => setTriggerNewUser(true)}
-            >
-              <Plus size={16} strokeWidth={2.5} />
-              <span>Invite Member</span>
-            </button>
-          )}
-        </div>
+        )}
       </header>
 
-      {/* 2. Main Content & User Table */}
-      <main>
-        <UserTable
-          onChange={() => setRefresh(r => r + 1)}
-          refresh={refresh}
-          openNewTrigger={triggerNewUser}
-          onResetNewTrigger={() => setTriggerNewUser(false)}
-        />
+      {/* Main Team & Employees Grid */}
+      <UserTable
+        refresh={refresh}
+        onChange={() => setRefresh((r) => r + 1)}
+        openNewTrigger={focusFormNonce}
+      />
 
-        {/* 3. Separate Client Portal Logins Section */}
-        <section
-          style={{
-            marginTop: 24,
-            background: 'var(--card)',
-            border: '1px solid var(--border)',
-            borderRadius: 16,
-            padding: 20,
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, flexWrap: 'wrap', gap: 10 }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <KeyRound size={17} color="#2563eb" />
-              <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 750 }}>
-                Client Portal Logins ({clientCreds.length})
-              </h3>
-            </div>
-            <button
-              type="button"
-              className="btn-dash-action"
-              onClick={() => navigate('/clients')}
-            >
-              Manage Connections in Clients →
-            </button>
+      {/* Client Portal Logins Section */}
+      <section
+        style={{
+          marginTop: 22,
+          background: '#ffffff',
+          border: '1px solid #e5e7eb',
+          borderRadius: 16,
+          padding: '18px 20px',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10, flexWrap: 'wrap', gap: 10 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <KeyRound size={17} color="#2563eb" />
+            <h3 style={{ margin: 0, fontSize: 15.5, fontWeight: 750 }}>
+              Client Portal Logins ({clientCreds.length})
+            </h3>
           </div>
-          {clientCreds.length === 0 ? (
-            <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)' }}>
-              No client portal accounts registered yet.
-            </p>
-          ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5, textAlign: 'left' }}>
-                <thead>
-                  <tr style={{ borderBottom: '1px solid var(--border)', color: 'var(--muted)' }}>
-                    <th style={{ padding: '8px 10px' }}>Client Contact</th>
-                    <th style={{ padding: '8px 10px' }}>Login Email</th>
-                    <th style={{ padding: '8px 10px' }}>Signed Up</th>
-                    <th style={{ padding: '8px 10px' }}>Last Session</th>
-                    <th style={{ padding: '8px 10px' }}>Connected Brand</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {clientCreds.map(c => (
-                    <tr key={c.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
-                      <td style={{ padding: '9px 10px', fontWeight: 650 }}>{c.name}</td>
-                      <td style={{ padding: '9px 10px' }}>{c.email}</td>
-                      <td style={{ padding: '9px 10px' }}>{c.created_at ? new Date(c.created_at).toLocaleDateString() : '—'}</td>
-                      <td style={{ padding: '9px 10px' }}>{c.last_login_at ? new Date(c.last_login_at).toLocaleString() : 'Active / New'}</td>
-                      <td style={{ padding: '9px 10px', fontWeight: 650, color: c.linked_client_name ? '#15803d' : '#c2410c' }}>
-                        {c.linked_client_name || 'Pending Onboarding'}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </section>
-      </main>
+          <button
+            type="button"
+            className="te-btn-cancel"
+            style={{ padding: '7px 14px', fontSize: 13 }}
+            onClick={() => navigate('/clients')}
+          >
+            Manage Connections in Clients →
+          </button>
+        </div>
+        {clientCreds.length === 0 ? (
+          <p style={{ margin: 0, fontSize: 13, color: '#6b7280' }}>
+            No client portal logins configured yet.
+          </p>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 10 }}>
+            {clientCreds.map((c) => (
+              <div
+                key={c.id || c.clientId}
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  border: '1px solid #e5e7eb',
+                  background: '#f9fafb',
+                  fontSize: 13,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: '#111827' }}>{c.clientName || c.name}</div>
+                <div style={{ color: '#6b7280', fontSize: 12.5 }}>{c.email || c.username}</div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   )
 }
