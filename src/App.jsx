@@ -44,7 +44,7 @@ import SettingsIntegrationsPage from './pages/SettingsIntegrationsPage'
 import { ACE_OS_SECTIONS } from './config/aceOsMenu'
 
 export default function App(){
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(true)
   const authCtx = useContext(AuthContext)
   const activeUser = authCtx?.user || auth.getUser()
   const isClientUser = String(activeUser?.role || '').toLowerCase() === 'client'
@@ -59,8 +59,13 @@ export default function App(){
 
         {/* Protected Routes (With Sidebar) */}
         <Route element={
-          <div className="app-shell">
-            <Sidebar collapsed={collapsed} onToggle={() => setCollapsed(s => !s)} />
+          <div className={`app-shell ${isClientUser ? 'is-client-portal' : ''}`}>
+            <Sidebar
+              collapsed={collapsed}
+              onToggle={() => setCollapsed(s => !s)}
+              onHoverExpand={() => setCollapsed(false)}
+              onHoverCollapse={() => setCollapsed(true)}
+            />
             <main className={`main-viewport ${collapsed ? 'collapsed' : ''}`}>
               <Outlet/>
             </main>

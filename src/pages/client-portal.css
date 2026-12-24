@@ -1944,16 +1944,164 @@
 }
 
 /* ============================================================================
-   DARK MODE — High-Visibility Client Portal Theme
+   DARK MODE — Pure Black & White Client Portal Theme
    ============================================================================ */
+.dark .app-shell.is-client-portal,
+.dark .app-shell.is-client-portal .main-viewport,
+.dark .app-shell.is-client-portal .cp-shell,
 .dark .cp-shell {
-  background: #14171c;
-  color: #f1f5f9;
+  background: #000000 !important;
+  color: #ffffff;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.dark .app-shell.is-client-portal .sidebar {
+  background: #000000 !important;
+  border-right: 1px solid #27272a !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+}
+
+.dark .app-shell.is-client-portal .sidebar .menu-section-label {
+  color: #a1a1aa !important;
+  letter-spacing: 0.08em;
+}
+
+.dark .app-shell.is-client-portal .sidebar .menu-item,
+.dark .app-shell.is-client-portal .sidebar .menu a {
+  color: #e4e4e7 !important;
+  background: transparent !important;
+  border-radius: 10px !important;
+  border: 1px solid transparent !important;
+}
+
+.dark .app-shell.is-client-portal .sidebar .menu-item:hover,
+.dark .app-shell.is-client-portal .sidebar .menu a:hover {
+  background: #18181b !important;
+  color: #ffffff !important;
+}
+
+.dark .app-shell.is-client-portal .sidebar .menu-item.active,
+.dark .app-shell.is-client-portal .sidebar .menu a.active {
+  background: #18181b !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  border: 1px solid #3f3f46 !important;
+}
+
+.dark .app-shell.is-client-portal .sidebar .sidebar-footer,
+.dark .app-shell.is-client-portal .sidebar .sidebar-user-card {
+  background: #000000 !important;
+  border-color: #27272a !important;
+  color: #ffffff !important;
+}
+
+/* ============================================================================
+   LIGHT MODE — Staffu-Style Soft White Sidebar for Client Portal
+   ============================================================================ */
+html:not(.dark) .app-shell.is-client-portal .sidebar {
+  background: #f8faff !important;
+  border-right: 1px solid #e2e8f0 !important;
+  color: #334155 !important;
+  box-shadow: 2px 0 12px rgba(15, 23, 42, 0.03) !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .brand,
+html:not(.dark) .app-shell.is-client-portal .sidebar .brand-text {
+  color: #1e293b !important;
+  background: transparent !important;
+  border-bottom-color: #e2e8f0 !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .brand-text::after {
+  background: #eef2ff !important;
+  color: #4f46e5 !important;
+  border: 1px solid #c7d2fe !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .nav-claude {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #1e293b !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .nav-claude:hover {
+  background: #eef2ff !important;
+  border-color: #c7d2fe !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu-section-label {
+  color: #94a3b8 !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu a,
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu-item {
+  color: #475569 !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  border-radius: 10px !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu a svg,
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu-item svg {
+  color: #111827 !important;
+  stroke: #111827 !important;
+  opacity: 1 !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu a:hover,
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu-item:hover {
+  background: #f1f5f9 !important;
+  color: #111827 !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu a:hover svg,
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu-item:hover svg {
+  color: #111827 !important;
+  stroke: #111827 !important;
+  opacity: 1 !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu a.active,
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu-item.active {
+  background: #eef2ff !important;
+  color: #4f46e5 !important;
+  border-color: #c7d2fe !important;
+  box-shadow: none !important;
+  font-weight: 700 !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu a.active svg,
+html:not(.dark) .app-shell.is-client-portal .sidebar .menu-item.active svg {
+  color: #4f46e5 !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .collapse-btn,
+html:not(.dark) .app-shell.is-client-portal .sidebar .sidebar-footer,
+html:not(.dark) .app-shell.is-client-portal .sidebar .sidebar-user-card,
+html:not(.dark) .app-shell.is-client-portal .sidebar .user-card {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+  color: #1e293b !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .collapse-btn,
+html:not(.dark) .app-shell.is-client-portal .sidebar .theme-toggle,
+html:not(.dark) .app-shell.is-client-portal .sidebar .btn-logout {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  color: #334155 !important;
+}
+
+html:not(.dark) .app-shell.is-client-portal .sidebar .collapse-btn:hover,
+html:not(.dark) .app-shell.is-client-portal .sidebar .theme-toggle:hover,
+html:not(.dark) .app-shell.is-client-portal .sidebar .btn-logout:hover {
+  background: #eef2ff !important;
+  color: #4f46e5 !important;
 }
 
 .dark .cp-topbar {
-  background: #1b1f26;
-  border-bottom-color: #2c3340;
+  background: #000000 !important;
+  border-bottom-color: #27272a !important;
 }
 
 .dark .cp-portal-title,
@@ -1969,8 +2117,21 @@
 .dark .cp-portal h1,
 .dark .cp-portal h2,
 .dark .cp-portal h3,
-.dark .cp-portal h4 {
-  color: #f8fafc !important;
+.dark .cp-portal h4,
+.dark .cp-shell h1,
+.dark .cp-shell h2,
+.dark .cp-shell h3,
+.dark .cp-shell h4,
+.dark .cp-deliv-label,
+.dark .cp-deliv-pct {
+  color: #ffffff !important;
+  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.dark .cp-greeting-row h1 span,
+.dark .cp-greeting-row h1 strong {
+  color: #ffffff !important;
 }
 
 .dark .cp-greeting-sub,
@@ -1981,68 +2142,168 @@
 .dark .cp-chat-workspace-head p,
 .dark .cp-chat-conversation-head span,
 .dark .cp-chat-contact-dept,
-.dark .cp-chat-contact-preview {
-  color: #94a3b8 !important;
+.dark .cp-chat-contact-preview,
+.dark .cp-chat-no-dealer,
+.dark .cp-chat-no-dealer strong,
+.dark .cp-chat-empty,
+.dark .cp-chat-empty strong,
+.dark .cp-leads-big,
+.dark .cp-leads-big span,
+.dark .cp-leads-breakdown,
+.dark .app-shell.is-client-portal .cp-card p,
+.dark .app-shell.is-client-portal .cp-card td,
+.dark .app-shell.is-client-portal .cp-card th,
+.dark .app-shell.is-client-portal .cp-shell p {
+  color: #ffffff !important;
 }
 
-.dark .cp-deliv-label {
-  color: #cbd5e1;
+.dark .app-shell.is-client-portal .cp-card [style*="color:"],
+.dark .app-shell.is-client-portal .cp-shell .cp-nav-item {
+  color: #ffffff !important;
 }
 
+.dark .app-shell.is-client-portal .cp-card,
+.dark .app-shell.is-client-portal .cp-deliv-card,
+.dark .app-shell.is-client-portal .cp-approval-card,
+.dark .app-shell.is-client-portal .cp-onboarding-card,
 .dark .cp-card,
 .dark .cp-deliv-card,
 .dark .cp-approval-card,
 .dark .cp-onboarding-card {
-  background: #1b1f26 !important;
-  border-color: #2d3544 !important;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28) !important;
-  color: #e2e8f0;
+  background: #09090b !important;
+  border: 1px solid #27272a !important;
+  border-radius: 16px !important;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.75) !important;
+  color: #ffffff !important;
+  transition: border-color 0.18s ease, transform 0.18s ease;
 }
 
+.dark .app-shell.is-client-portal .cp-deliv-card {
+  border-radius: 14px !important;
+  padding: 16px 18px !important;
+}
+
+.dark .app-shell.is-client-portal .cp-deliv-card:hover,
+.dark .app-shell.is-client-portal .cp-card:hover {
+  border-color: #3f3f46 !important;
+}
+
+.dark .app-shell.is-client-portal .cp-deliv-card:hover {
+  transform: translateY(-2px);
+}
+
+.dark .app-shell.is-client-portal .cp-deliv-count strong {
+  font-size: 24px !important;
+  font-weight: 700 !important;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.dark .app-shell.is-client-portal .cp-card-head,
+.dark .cp-card-head {
+  background: transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  border-top: none !important;
+  border-left: none !important;
+  border-right: none !important;
+  border-bottom: 1px solid #27272a !important;
+  padding: 0 0 12px 0 !important;
+  margin-bottom: 14px !important;
+}
+
+.dark .app-shell.is-client-portal .cp-filter-pill.is-active,
+.dark .cp-filter-pill.is-active {
+  background: #ffffff !important;
+  color: #000000 !important;
+  border-color: #ffffff !important;
+}
+
+.dark .app-shell.is-client-portal .cp-request-row,
+.dark .app-shell.is-client-portal .cp-request-row[style],
 .dark .cp-request-row {
-  background: #20252e !important;
-  border-color: #2f3848 !important;
-  color: #e2e8f0;
+  background: #121217 !important;
+  border: 1px solid #27272a !important;
+  border-radius: 12px !important;
+  padding: 15px 16px !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
+  color: #ffffff !important;
+  transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.18s ease;
+}
+
+.dark .app-shell.is-client-portal .cp-request-row:hover,
+.dark .app-shell.is-client-portal .cp-request-row[style]:hover {
+  background: #18181f !important;
+  border-color: #3f3f46 !important;
+  transform: translateY(-1px);
 }
 
 .dark .cp-deliv-track,
 .dark .cp-step-seg-bar {
-  background: #2d3544;
+  background: #ffffff !important;
+  height: 6px !important;
+  border-radius: 999px !important;
+  overflow: hidden;
+}
+
+.dark .cp-deliv-fill,
+.cp-deliv-fill {
+  background: linear-gradient(90deg, #3b82f6 0%, #8b5cf6 50%, #ec4899 100%) !important;
+  height: 100% !important;
+  border-radius: 999px !important;
+}
+
+.dark .cp-deliv-fill.is-complete,
+.cp-deliv-fill.is-complete {
+  background: linear-gradient(90deg, #10b981 0%, #06b6d4 50%, #3b82f6 100%) !important;
 }
 
 .dark .cp-nav-item {
-  color: #cbd5e1;
-  background: #222731;
-  border-color: #323b4b !important;
+  color: #94a3b8;
+  background: transparent;
+  border-color: #1e293b !important;
 }
 
 .dark .cp-nav-item:hover {
-  background: #2b3240;
-  color: #ffffff;
+  background: #1e293b;
+  color: #f8fafc;
 }
 
 .dark .cp-nav-item.is-active {
-  background: #2563eb;
-  color: #ffffff;
-  border-color: #3b82f6 !important;
+  background: #1e293b;
+  color: #f8fafc;
+  border-color: #334155 !important;
+}
+
+.dark .app-shell.is-client-portal .cp-btn-primary,
+.dark .cp-btn-primary {
+  background: #f8fafc !important;
+  color: #020817 !important;
+  border-color: #f8fafc !important;
+}
+
+.dark .app-shell.is-client-portal .cp-btn-primary:hover:not(:disabled),
+.dark .cp-btn-primary:hover:not(:disabled) {
+  background: #e2e8f0 !important;
+  color: #020817 !important;
 }
 
 .dark .cp-btn-outline {
-  background: #222731;
-  border-color: #333c4d;
-  color: #e2e8f0;
+  background: #020817;
+  border-color: #1e293b;
+  color: #f8fafc;
 }
 
 .dark .cp-btn-outline:hover:not(:disabled) {
-  background: #2c3342;
-  border-color: #475569;
+  background: #1e293b;
+  border-color: #334155;
   color: #ffffff;
 }
 
 .dark .cp-portal .cp-input,
 .dark .cp-input {
-  background: #13161b !important;
-  border-color: #334155 !important;
+  background: #020817 !important;
+  border-color: #1e293b !important;
   color: #f8fafc !important;
 }
 
@@ -2118,10 +2379,46 @@
   color: #cbd5e1;
 }
 
-.dark .cp-lead-alert {
-  background: rgba(245, 158, 11, 0.14);
-  border-color: rgba(245, 158, 11, 0.35);
-  color: #fcd34d;
+.dark .app-shell.is-client-portal .cp-shell [style*="background: #f1f5f9"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: rgb(241, 245, 249)"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: #f8fafc"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: rgb(248, 250, 252)"] {
+  background: #18181b !important;
+  color: #ffffff !important;
+  border: 1px solid #3f3f46 !important;
+}
+
+.dark .app-shell.is-client-portal .cp-shell [style*="background: #f0fdf4"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: rgb(240, 253, 244)"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: #dcfce7"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: rgb(220, 252, 231)"] {
+  background: rgba(16, 185, 129, 0.16) !important;
+  color: #6ee7b7 !important;
+  border: 1px solid rgba(16, 185, 129, 0.35) !important;
+}
+
+.dark .app-shell.is-client-portal .cp-shell [style*="background: #eff6ff"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: rgb(239, 246, 255)"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: #eef2ff"],
+.dark .app-shell.is-client-portal .cp-shell [style*="background: rgb(238, 242, 255)"] {
+  background: rgba(59, 130, 246, 0.18) !important;
+  color: #93c5fd !important;
+  border: 1px solid rgba(59, 130, 246, 0.35) !important;
+}
+
+.dark .cp-lead-alert,
+.dark .app-shell.is-client-portal .cp-card [style*="background: #fffbeb"],
+.dark .app-shell.is-client-portal .cp-card [style*="background: rgb(255, 251, 235)"],
+.dark .cp-card [style*="background: #fffbeb"],
+.dark .cp-card [style*="background: rgb(255, 251, 235)"] {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(245, 158, 11, 0.35) !important;
+  color: #fde68a !important;
+}
+
+.dark .app-shell.is-client-portal .cp-card [style*="background: #fffbeb"] strong,
+.dark .app-shell.is-client-portal .cp-card [style*="background: rgb(255, 251, 235)"] strong {
+  color: #ffffff !important;
 }
 
 /* Dark Mode: Team Chat Workspace */

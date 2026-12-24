@@ -69,10 +69,11 @@ const ICON_MAP = {
   link: Link2,
 }
 
-export default function Sidebar({ collapsed = false, onToggle }) {
+export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, onHoverCollapse }) {
   const navigate = useNavigate()
   const location = useLocation()
   const user = auth.getUser()
+  const [avatarFailed, setAvatarFailed] = useState(false)
   const [unreadChatCount, setUnreadChatCount] = useState(0)
   const [myWorkCount, setMyWorkCount] = useState(0)
   const [approvalsCount, setApprovalsCount] = useState(0)
@@ -281,8 +282,15 @@ export default function Sidebar({ collapsed = false, onToggle }) {
     return Number(routeNotifyCounts[path] || 0)
   }
 
+  const avatarRaw = user?.avatar || user?.avatar_url || user?.profile_image || user?.picture || ''
+  const avatarUrl = avatarRaw ? api.resolveUrl(avatarRaw) : ''
+
   return (
-    <aside className={`sidebar ${collapsed ? 'collapsed' : ''}`}>
+    <aside
+      className={`sidebar ${collapsed ? 'collapsed' : ''}`}
+      onMouseEnter={() => onHoverExpand && onHoverExpand()}
+      onMouseLeave={() => onHoverCollapse && onHoverCollapse()}
+    >
       <div className="brand" title="Ace OS // Ace Marketing Solutions">
         <Zap size={20} strokeWidth={2.6} className="brand-icon-zap" />
         <span className="brand-text">Ace OS</span>
@@ -435,7 +443,18 @@ export default function Sidebar({ collapsed = false, onToggle }) {
       </button>
 
       <div className="sidebar-footer">
-        <div className="avatar">{(user?.name || user?.username || 'U').charAt(0).toUpperCase()}</div>
+        <div className="avatar" style={{ overflow: 'hidden' }}>
+          {avatarUrl && !avatarFailed ? (
+            <img
+              src={avatarUrl}
+              alt={user?.name || user?.username || 'Profile'}
+              onError={() => setAvatarFailed(true)}
+              style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit', display: 'block' }}
+            />
+          ) : (
+            (user?.name || user?.username || 'U').charAt(0).toUpperCase()
+          )}
+        </div>
         <div className="user-info">
           <div className="name">{user?.name || user?.username || 'Guest'}</div>
           <div className="role">{String(roles[0] || 'guest').toUpperCase()}</div>
