@@ -792,6 +792,49 @@ export default function MyWork({ collapsed }) {
                 </div>
               )}
 
+              {getTaskStatusMeta(selectedTask).key === 'changes' && selectedTask.original_assignee_id && (
+                <div
+                  style={{
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: 12,
+                    padding: '12px 14px',
+                    marginBottom: 12,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <div style={{ fontSize: 12.5, color: '#1e40af' }}>
+                    <strong>Client Change Request:</strong> Forward this back to the assigned specialist employee to make updates.
+                  </div>
+                  <button
+                    type="button"
+                    className="mw-btn-choose"
+                    style={{ background: '#2563eb', color: '#ffffff', border: 'none' }}
+                    disabled={busyId === (selectedTask._id || selectedTask.id)}
+                    onClick={async () => {
+                      const tid = selectedTask._id || selectedTask.id
+                      setBusyId(tid)
+                      try {
+                        const res = await authFetch(`/api/tasks/${tid}/forward-client-changes`, {
+                          method: 'POST',
+                          headers: { 'Content-Type': 'application/json' },
+                          body: JSON.stringify({ assigneeId: selectedTask.original_assignee_id }),
+                        })
+                        if (res.ok) await loadTasks()
+                      } finally {
+                        setBusyId(null)
+                      }
+                    }}
+                  >
+                    Forward Changes to Specialist
+                  </button>
+                </div>
+              )}
+
               {(selectedTask.attachments?.length > 0 || selectedTask.attachments_json?.length > 0) && (
                 <div style={{ marginBottom: 12 }}>
                   <div className="mw-video-section-hdr">

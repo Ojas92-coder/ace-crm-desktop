@@ -30,7 +30,8 @@ import {
   Crown,
   Clock,
   UserPlus,
-  Settings
+  Settings,
+  Link2
 } from 'lucide-react'
 import './sidebar.css'
 import api from '../utils/api'
@@ -65,6 +66,7 @@ const ICON_MAP = {
   userplus: UserPlus,
   shield: ShieldAlert,
   settings: Settings,
+  link: Link2,
 }
 
 export default function Sidebar({ collapsed = false, onToggle }) {
@@ -77,9 +79,11 @@ export default function Sidebar({ collapsed = false, onToggle }) {
   const [doneTodayUnseen, setDoneTodayUnseen] = useState(0)
   const [routeNotifyCounts, setRouteNotifyCounts] = useState({})
 
+  const isClientUser = String(user?.role || '').toLowerCase() === 'client'
+
   // Clear route-specific unread notifications when user opens that feature page
   useEffect(() => {
-    if (!user || !location.pathname) return
+    if (!user || isClientUser || !location.pathname) return
     const currentPath = location.pathname
     setRouteNotifyCounts((prev) => {
       if (!prev[currentPath]) return prev
@@ -91,7 +95,7 @@ export default function Sidebar({ collapsed = false, onToggle }) {
   }, [location.pathname, user?.id])
 
   useEffect(() => {
-    if (!user) return undefined
+    if (!user || isClientUser) return undefined
     let mounted = true
     const getTodayKey = () => {
       const d = new Date()
@@ -244,70 +248,117 @@ export default function Sidebar({ collapsed = false, onToggle }) {
       </div>
 
       <nav className="menu">
-        <button
-          type="button"
-          onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
-          className="nav-claude"
-          title="Ask Ace AI Copilot (Ctrl+K)"
-        >
-          <div className="claude-icon-wrap">
-            <Sparkles size={15} strokeWidth={2.4} className="menu-icon claude-sparkle" />
-          </div>
-          <span className="label">{ACE_OS_TOP_AI.label}</span>
-          <span className="ai-status-pill">AI</span>
-        </button>
+        {isClientUser ? (
+          <>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
+              className="nav-claude"
+              title="Ask Ace AI Assistant"
+              style={{ marginBottom: 10 }}
+            >
+              <div className="claude-icon-wrap">
+                <Sparkles size={15} strokeWidth={2.4} className="menu-icon claude-sparkle" />
+              </div>
+              <span className="label">Ask Ace AI</span>
+              <span className="ai-status-pill">AI</span>
+            </button>
+            <div className="menu-section-label">Client Portal</div>
+            {[
+              { path: '/', label: 'Home', icon: 'dashboard' },
+              { path: '/?tab=requests', label: 'Raise Tickets', icon: 'filetext' },
+              { path: '/?tab=approvals', label: 'Approvals', icon: 'check' },
+              { path: '/?tab=suggestions', label: 'Reference & Suggestion', icon: 'lightbulb' },
+              { path: '/?tab=leads', label: 'Leads', icon: 'target' },
+              { path: '/?tab=reports', label: 'Reports', icon: 'trending' },
+            ].map((item) => {
+              const Icon = ICON_MAP[item.icon] || LayoutDashboard
+              const currentFull = `${location.pathname}${location.search || ''}`
+              const active =
+                item.path === '/'
+                  ? location.pathname === '/' && (!location.search || location.search === '?tab=overview')
+                  : currentFull === item.path
+              return (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  className={() => (active ? 'active' : '')}
+                  title={item.label}
+                >
+                  <Icon size={18} strokeWidth={2.2} className="menu-icon" />
+                  <span className="label">{item.label}</span>
+                </NavLink>
+              )
+            })}
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
+              className="nav-claude"
+              title="Ask Ace AI Copilot (Ctrl+K)"
+            >
+              <div className="claude-icon-wrap">
+                <Sparkles size={15} strokeWidth={2.4} className="menu-icon claude-sparkle" />
+              </div>
+              <span className="label">{ACE_OS_TOP_AI.label}</span>
+              <span className="ai-status-pill">AI</span>
+            </button>
 
-        {ACE_OS_SECTIONS.map((group) => {
-          const visibleItems = group.items.filter(canSeeItem)
-          if (visibleItems.length === 0) return null
-          return (
-            <React.Fragment key={group.section}>
-              <div className="menu-section-label">{group.section}</div>
-              {visibleItems.map((item) => {
-                const Icon = ICON_MAP[item.icon] || LayoutDashboard
-                return (
-                  <NavLink
-                    key={item.path}
-                    to={item.path}
-                    end={item.path === '/'}
-                    className={({ isActive }) => (isActive ? 'active' : '')}
-                    title={item.label}
-                    style={{ position: 'relative' }}
-                  >
-                    <Icon size={18} strokeWidth={2.2} className="menu-icon" />
-                    <span className="label">{item.label}</span>
-                    {getBadgeCount(item.path) > 0 && (
-                      <span
-                        className="nav-unread-badge"
-                        style={{
-                          marginLeft: 'auto',
-                          minWidth: 20,
-                          height: 20,
-                          padding: '0 6px',
-                          borderRadius: 999,
-                          background: '#ef4444',
-                          color: '#ffffff',
-                          fontSize: 11,
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          lineHeight: 1,
-                          boxShadow: '0 2px 6px rgba(239, 68, 68, 0.35)',
-                          ...(collapsed
-                            ? { position: 'absolute', top: 6, right: 6, minWidth: 16, height: 16, padding: '0 4px', fontSize: 10 }
-                            : {}),
-                        }}
+            {ACE_OS_SECTIONS.map((group) => {
+              const visibleItems = group.items.filter(canSeeItem)
+              if (visibleItems.length === 0) return null
+              return (
+                <React.Fragment key={group.section}>
+                  <div className="menu-section-label">{group.section}</div>
+                  {visibleItems.map((item) => {
+                    const Icon = ICON_MAP[item.icon] || LayoutDashboard
+                    return (
+                      <NavLink
+                        key={item.path}
+                        to={item.path}
+                        end={item.path === '/'}
+                        className={({ isActive }) => (isActive ? 'active' : '')}
+                        title={item.label}
+                        style={{ position: 'relative' }}
                       >
-                        {getBadgeCount(item.path) > 99 ? '99+' : getBadgeCount(item.path)}
-                      </span>
-                    )}
-                  </NavLink>
-                )
-              })}
-            </React.Fragment>
-          )
-        })}
+                        <Icon size={18} strokeWidth={2.2} className="menu-icon" />
+                        <span className="label">{item.label}</span>
+                        {getBadgeCount(item.path) > 0 && (
+                          <span
+                            className="nav-unread-badge"
+                            style={{
+                              marginLeft: 'auto',
+                              minWidth: 20,
+                              height: 20,
+                              padding: '0 6px',
+                              borderRadius: 999,
+                              background: '#ef4444',
+                              color: '#ffffff',
+                              fontSize: 11,
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              lineHeight: 1,
+                              boxShadow: '0 2px 6px rgba(239, 68, 68, 0.35)',
+                              ...(collapsed
+                                ? { position: 'absolute', top: 6, right: 6, minWidth: 16, height: 16, padding: '0 4px', fontSize: 10 }
+                                : {}),
+                            }}
+                          >
+                            {getBadgeCount(item.path) > 99 ? '99+' : getBadgeCount(item.path)}
+                          </span>
+                        )}
+                      </NavLink>
+                    )
+                  })}
+                </React.Fragment>
+              )
+            })}
+          </>
+        )}
       </nav>
 
       <button

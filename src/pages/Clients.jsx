@@ -39,10 +39,11 @@ export default function Clients({ collapsed }) {
     setLoading(true)
     try {
       const res = await authFetch('/api/clients')
-      if (!res.ok) throw new Error('Failed to load clients')
-      const data = await res.json()
-      const list = Array.isArray(data) ? data : (data?.clients || [])
-      setClients(list)
+      if (res.ok) {
+        const data = await res.json()
+        const list = Array.isArray(data) ? data : (data?.clients || [])
+        setClients(list)
+      }
     } catch (e) {
       console.error(e)
     } finally {

@@ -62,6 +62,7 @@ export const ACE_OS_SECTIONS = [
     section: 'Clients',
     items: [
       { path: '/clients', label: 'Clients', icon: 'building', implemented: true },
+      { path: '/clients-connections', label: 'Clients connections', icon: 'link', implemented: true },
       { path: '/onboarding', label: 'Onboarding matrix', icon: 'compass', implemented: true },
       {
         path: '/ace/suggestions',

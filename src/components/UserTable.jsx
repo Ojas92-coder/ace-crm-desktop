@@ -320,6 +320,7 @@ export default function UserTable({ refresh, onChange, openNewTrigger, onResetNe
                     <th>Department</th>
                     <th>Reporting Lead</th>
                     <th>Access Role</th>
+                    <th>Client Deal Access</th>
                     <th style={{ textAlign: 'right' }}>Actions</th>
                   </tr>
                 </thead>
@@ -377,6 +378,42 @@ export default function UserTable({ refresh, onChange, openNewTrigger, onResetNe
                           <span className={`role-pill role-${role}`}>
                             {roleLabel(role)}
                           </span>
+                        </td>
+                        <td>
+                          <button
+                            type="button"
+                            disabled={!isAdmin || !canManageUser(u)}
+                            onClick={async () => {
+                              try {
+                                const res = await authFetch(`/api/users/${u._id}`, {
+                                  method: 'PUT',
+                                  headers: { 'Content-Type': 'application/json' },
+                                  body: JSON.stringify({ canDealClients: !u.canDealClients }),
+                                })
+                                if (res.ok) {
+                                  setUsers((prev) =>
+                                    prev.map((item) =>
+                                      item._id === u._id ? { ...item, canDealClients: !u.canDealClients } : item
+                                    )
+                                  )
+                                }
+                              } catch {}
+                            }}
+                            title="Toggle whether clients can assign tasks to this employee"
+                            style={{
+                              padding: '4px 10px',
+                              borderRadius: 999,
+                              fontSize: 11.5,
+                              fontWeight: 700,
+                              border: '1px solid',
+                              cursor: isAdmin && canManageUser(u) ? 'pointer' : 'default',
+                              background: u.canDealClients ? '#dcfce7' : 'var(--bg-subtle, #f1f5f9)',
+                              borderColor: u.canDealClients ? '#86efac' : 'var(--border, #e2e8f0)',
+                              color: u.canDealClients ? '#15803d' : 'var(--muted, #64748b)',
+                            }}
+                          >
+                            {u.canDealClients ? 'Allowed' : 'No Access'}
+                          </button>
                         </td>
                         <td className="actions" style={{ textAlign: 'right' }}>
                           {isAdmin && canManageUser(u) ? (

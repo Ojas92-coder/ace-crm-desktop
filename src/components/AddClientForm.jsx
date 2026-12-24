@@ -72,6 +72,8 @@ export default function AddClientForm({ onClose, onCreated, client, onUpdated })
   const [website, setWebsite] = useState('')
   const [status, setStatus] = useState('active')
   const [notes, setNotes] = useState('')
+  const [dealEmployees, setDealEmployees] = useState([])
+  const [dealHandlerIds, setDealHandlerIds] = useState([])
 
   const [onboardingTemplate, setOnboardingTemplate] = useState('social_media')
 
@@ -91,12 +93,24 @@ export default function AddClientForm({ onClose, onCreated, client, onUpdated })
   const [error, setError] = useState(null)
 
   useEffect(() => {
+    authFetch('/api/clients/deal-employees')
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.employees) setDealEmployees(d.employees)
+      })
+      .catch(() => {})
+  }, [])
+
+  useEffect(() => {
     if (client) {
       setName(client.name || '')
       setIndustry(client.industry || client.contactInfo?.industry || '')
       setWebsite(client.website || '')
       setStatus(client.status || 'active')
       setNotes(client.notes || client.contactInfo?.notes || '')
+      setDealHandlerIds(
+        Array.isArray(client.deal_handler_ids) ? client.deal_handler_ids.map(Number) : []
+      )
       setContactName(client.contactInfo?.name || '')
       setContactEmail(client.contactInfo?.email || '')
       setContactPhone(client.contactInfo?.phone || '')
@@ -156,6 +170,7 @@ export default function AddClientForm({ onClose, onCreated, client, onUpdated })
       },
       socialLinks: Object.keys(socialLinks).length ? socialLinks : undefined,
       onboardingTemplate,
+      dealHandlerIds,
       ownerUserId: auth.getUser()?.id
     }
 
@@ -363,6 +378,69 @@ export default function AddClientForm({ onClose, onCreated, client, onUpdated })
                       <p>{plan.desc}</p>
                     </button>
                   ))}
+                </div>
+
+                <div className="cm-field" style={{ marginTop: 18 }}>
+                  <label className="cm-label">
+                    Assigned Client-Dealing Employees (Who deals with this client)
+                  </label>
+                  <p style={{ margin: '0 0 10px', fontSize: 12, color: 'var(--muted)' }}>
+                    Only the selected employees below can be assigned tasks by this client from their Client Portal Task Builder.
+                  </p>
+                  {dealEmployees.length === 0 ? (
+                    <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>No team members available.</div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                        gap: 8,
+                        maxHeight: 190,
+                        overflowY: 'auto',
+                        padding: 2,
+                      }}
+                    >
+                      {dealEmployees.map((emp) => {
+                        const eid = Number(emp.id)
+                        const checked = dealHandlerIds.includes(eid)
+                        return (
+                          <label
+                            key={eid}
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              gap: 9,
+                              padding: '9px 11px',
+                              borderRadius: 10,
+                              border: `1.5px solid ${checked ? '#2563eb' : 'var(--border, #e2e8f0)'}`,
+                              background: checked ? '#eff6ff' : 'var(--card, #ffffff)',
+                              cursor: 'pointer',
+                              fontSize: 12.5,
+                            }}
+                          >
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setDealHandlerIds((prev) =>
+                                  prev.includes(eid) ? prev.filter((x) => x !== eid) : [...prev, eid]
+                                )
+                              }}
+                            />
+                            <div style={{ minWidth: 0, flex: 1 }}>
+                              <div style={{ fontWeight: 700, color: 'var(--text)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                                {emp.name}
+                              </div>
+                              <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                {emp.department || emp.role}
+                                {emp.can_deal_clients ? ' · Client Access' : ''}
+                              </div>
+                            </div>
+                          </label>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
             )}

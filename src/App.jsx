@@ -1,7 +1,8 @@
-import React, { useState } from 'react'
+import React, { useContext, useState } from 'react'
 import { Routes, Route, Outlet } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
 import Clients from './pages/Clients'
+import ClientsConnections from './pages/ClientsConnections'
 import Approvals from './pages/Approvals'
 import Users from './pages/Users'
 import Messages from './pages/Messages'
@@ -11,7 +12,8 @@ import Login from './pages/Login'
 import Register from './pages/Register'
 import SSOCallback from './pages/SSOCallback'
 import RequireAuth from './components/RequireAuth'
-import { AuthProvider } from './context/AuthProvider'
+import auth from './utils/auth'
+import { AuthContext, AuthProvider } from './context/AuthProvider'
 import Sidebar from './components/Sidebar'
 import ClientDashboard from './pages/ClientDashboard'
 import MyWork from './pages/MyWork'
@@ -42,6 +44,9 @@ import { ACE_OS_SECTIONS } from './config/aceOsMenu'
 
 export default function App(){
   const [collapsed, setCollapsed] = useState(false)
+  const authCtx = useContext(AuthContext)
+  const activeUser = authCtx?.user || auth.getUser()
+  const isClientUser = String(activeUser?.role || '').toLowerCase() === 'client'
   return (
     <div className="app-container">
       <Routes>
@@ -57,8 +62,8 @@ export default function App(){
             <main className={`main-viewport ${collapsed ? 'collapsed' : ''}`}>
               <Outlet/>
             </main>
-            {/* ✦ Omnipresent Ask Ace AI Copilot */}
-            <ClaudeCopilotDrawer />
+            {/* ✦ Omnipresent Ask Ace AI Copilot (hidden for client portal users) */}
+            {!isClientUser && <ClaudeCopilotDrawer />}
             <NotificationPoller />
           </div>
         }>
@@ -79,6 +84,7 @@ export default function App(){
           <Route path="/ace/mark-attendance" element={<RequireAuth><MarkAttendance collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/department-boards" element={<RequireAuth><DepartmentBoards collapsed={collapsed} /></RequireAuth>} />
           <Route path="/clients" element={<RequireAuth><Clients collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/clients-connections" element={<RequireAuth roles={["superadmin","founder","admin","operations","hr","tech_head"]}><ClientsConnections collapsed={collapsed} /></RequireAuth>} />
           <Route path="/clients/:id" element={<RequireAuth><ClientDashboard collapsed={collapsed} /></RequireAuth>} />
           <Route path="/campaigns" element={<RequireAuth><Campaigns collapsed={collapsed} /></RequireAuth>} />
           <Route path="/approvals" element={<RequireAuth><Approvals collapsed={collapsed} /></RequireAuth>} />

@@ -750,17 +750,21 @@ export default function Approvals({ collapsed }) {
                         }}
                       >
                         <span style={{ fontSize: 12, fontWeight: 650, color: '#15803d' }}>
-                          Waiting for the client's approval · reminder after 24 hours
+                          Waiting for the client&apos;s approval · reminder after 24 hours
                         </span>
-                        <button
-                          type="button"
-                          className="ca-btn-approve"
-                          style={{ background: '#16a34a' }}
-                          disabled={busyId === item.id}
-                          onClick={() => handleApprove(item)}
+                        <span
+                          style={{
+                            padding: '6px 13px',
+                            borderRadius: 9,
+                            background: '#dcfce7',
+                            border: '1px solid #86efac',
+                            color: '#15803d',
+                            fontSize: 12.5,
+                            fontWeight: 700,
+                          }}
                         >
-                          Mark client approved
-                        </button>
+                          Sent to client
+                        </span>
                       </div>
                     ) : (
                       <div className="ca-action-row">
@@ -814,7 +818,7 @@ export default function Approvals({ collapsed }) {
               <strong>Final check ({getStageSummaryDesc('step_3_final_check', 'Not assigned')})</strong> — final check; sends approved creatives to the client
             </p>
             <p>
-              <strong>Client access ({getStageSummaryDesc('client_approval', 'Not assigned')})</strong> — deals with client portal &amp; marks client approval
+              <strong>Client access ({getStageSummaryDesc('client_approval', 'Not assigned')})</strong> — sent to client portal; moves to Done when client approves
             </p>
           </div>
 

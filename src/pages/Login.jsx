@@ -1,273 +1,637 @@
 import React, { useState, useContext } from 'react'
-import { useNavigate, Link } from 'react-router-dom'
-import { Eye, EyeOff } from 'lucide-react'
+import { useNavigate } from 'react-router-dom'
+import { Eye, EyeOff, Users, Building2 } from 'lucide-react'
 import auth from '../utils/auth'
 import { resolveUrl } from '../utils/api'
 import { AuthContext } from '../context/AuthProvider'
-import './auth.css'
+import './login-portal.css'
 
-function validateEmail(e){
+const INDIA_CODE = '+91'
+const INDIA_DIGITS = 10
+
+function validateEmail(e) {
   return /\S+@\S+\.\S+/.test(e)
 }
 
-export default function Login(){
+export default function Login() {
+  const [loginMode, setLoginMode] = useState('employee') // 'employee' | 'client'
+  const [clientTab, setClientTab] = useState('signin') // 'signin' | 'signup'
+  const [clientAuthMethod, setClientAuthMethod] = useState('password') // 'password' | 'otp'
+
+  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
+
+  const countryCode = INDIA_CODE
+  const maxPhoneDigits = INDIA_DIGITS
+
+  function handlePhoneChange(val) {
+    const digitsOnly = String(val || '').replace(/\D/g, '').slice(0, maxPhoneDigits)
+    setPhone(digitsOnly)
+  }
   const [showPassword, setShowPassword] = useState(false)
   const [otpRequired, setOtpRequired] = useState(false)
   const [otpCode, setOtpCode] = useState('')
   const [otpInfo, setOtpInfo] = useState('')
+  const [clientOtpSent, setClientOtpSent] = useState(false)
+  const [clientOtpCode, setClientOtpCode] = useState('')
+  const [clientOtpInfo, setClientOtpInfo] = useState('')
   const [error, setError] = useState(null)
-  const [fieldErrors, setFieldErrors] = useState({})
   const [loading, setLoading] = useState(false)
-  const [ssoLoading, setSsoLoading] = useState('')
+
   const navigate = useNavigate()
   const { login } = useContext(AuthContext)
 
-  function validate(){
-    const fe = {}
-    if(!validateEmail(email)) fe.email = 'Invalid email address'
-    if(!password) fe.password = 'Enter your password'
-    setFieldErrors(fe)
-    return Object.keys(fe).length === 0
-  }
-
-  async function handleSSOLogin(provider) {
+  async function handleClientPasswordLogin(e) {
+    e.preventDefault()
     setError(null)
-    setSsoLoading(provider)
+    if (phone.length !== maxPhoneDigits) {
+      setError(`Please enter a valid ${maxPhoneDigits}-digit mobile number for ${countryCode}.`)
+      return
+    }
+    if (!password) {
+      setError('Please enter your password.')
+      return
+    }
+    setLoading(true)
     try {
-      const res = await fetch(resolveUrl(`/api/auth/sso/${provider}/url`))
-      const ct = res.headers.get('content-type') || ''
-      let data = null
-      if (ct.includes('application/json')) {
-        data = await res.json()
-      } else {
-        const text = await res.text()
-        if (text) throw new Error(text)
-      }
-      
-      if (res.ok && data?.configured && data?.url) {
-        window.location.href = data.url
-        return
-      }
-
-      // If live OAuth keys are not configured in server/.env yet, use Sandbox SSO for testing
-      const mockRes = await fetch(resolveUrl('/api/auth/sso/mock'), {
+      const deviceFingerprint = window.aceDesktop?.deviceFingerprint || 'desktop-app'
+      const res = await fetch(resolveUrl('/api/auth/login'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ provider, email: email || undefined })
+        body: JSON.stringify({ countryCode, phone, password, deviceFingerprint }),
       })
-      const mockCt = mockRes.headers.get('content-type') || ''
-      let mockData = null
-      if (mockCt.includes('application/json')) {
-        mockData = await mockRes.json()
-      } else {
-        const mockText = await mockRes.text()
-        if (mockText) {
-          const clean = mockText.includes('Not allowed by CORS')
-            ? 'Request blocked by CORS policy. Please check server CORS settings.'
-            : (mockText.trim().startsWith('<') ? `Server error (${mockRes.status})` : mockText)
-          throw new Error(clean)
-        }
-      }
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || data?.message || 'Login failed')
 
-      if (!mockRes.ok) throw new Error(mockData?.error || mockData?.message || 'SSO authentication failed')
-
-      auth.setAuth({ token: mockData.token, refresh: mockData.refreshToken })
-      await login(mockData.token, mockData.refreshToken)
+      auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
+      try {
+        await login(data.token, data.refreshToken, data.user)
+      } catch {}
       navigate('/')
     } catch (err) {
-      setError(err.message || 'SSO sign in failed')
+      setError(err.message || 'Login failed')
     } finally {
-      setSsoLoading('')
+      setLoading(false)
     }
   }
 
-  async function submit(e){
+  async function handleClientRequestOtp(e) {
     e.preventDefault()
     setError(null)
-    if(!validate()) return
+    setClientOtpInfo('')
+    if (phone.length !== maxPhoneDigits) {
+      setError(`Please enter a valid ${maxPhoneDigits}-digit WhatsApp number for ${countryCode}.`)
+      return
+    }
     setLoading(true)
-    try{
-      const deviceFingerprint = window.aceDesktop?.deviceFingerprint || 'desktop-app'
-      const deviceLabel = window.aceDesktop?.deviceLabel || 'Ace OS Desktop'
-      const res = await fetch(resolveUrl('/api/auth/login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,deviceFingerprint})})
-      const ct = res.headers.get('content-type') || ''
-      let data = null
-      if(ct.includes('application/json')){
-        data = await res.json()
-      } else {
-        const text = await res.text()
-        if(text) {
-          const clean = text.includes('Not allowed by CORS')
-            ? 'Request blocked by CORS policy. Please check server CORS settings.'
-            : (text.trim().startsWith('<') ? `Server error (${res.status})` : text)
-          throw new Error(clean)
-        }
-      }
-      if(!res.ok) throw new Error(data?.error || data?.message || 'Login failed')
-      if(data?.requiresDeviceOtp){
-        setOtpRequired(true)
-        setOtpInfo(data.devOtp ? `${data.message} (Dev OTP: ${data.devOtp})` : data.message)
-        return
-      }
-      // persist tokens and notify AuthProvider
-      auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
-      try{ await login(data.token, data.refreshToken, data.user) }catch(e){}
-      navigate('/')
-    }catch(err){ setError(err.message) } finally { setLoading(false) }
-  }
-
-  async function submitOtp(e){
-    e.preventDefault()
-    setError(null)
-    if(!otpCode.trim()) return setError('Enter the 6-digit verification code')
-    setLoading(true)
-    try{
-      const deviceFingerprint = window.aceDesktop?.deviceFingerprint || 'desktop-app'
-      const deviceLabel = window.aceDesktop?.deviceLabel || 'Ace OS Desktop'
-      const verifyRes = await fetch(resolveUrl('/api/auth/verify-device-otp'), {
+    try {
+      const res = await fetch(resolveUrl('/api/auth/client/request-otp'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identifier: email, code: otpCode.trim(), deviceFingerprint, deviceLabel })
+        body: JSON.stringify({ countryCode, phone }),
       })
-      const verifyData = await verifyRes.json()
-      if(!verifyRes.ok) throw new Error(verifyData?.error || verifyData?.message || 'OTP verification failed')
-      auth.setAuth({ token: verifyData.token, refresh: verifyData.refreshToken, user: verifyData.user })
-      try{ await login(verifyData.token, verifyData.refreshToken, verifyData.user) }catch(e){}
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || data?.message || 'Could not send OTP')
+      setClientOtpSent(true)
+      setClientOtpInfo(data.devOtp ? `${data.message} (Test OTP: ${data.devOtp})` : data.message)
+    } catch (err) {
+      setError(err.message || 'Could not send WhatsApp OTP')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleClientVerifyOtp(e) {
+    e.preventDefault()
+    setError(null)
+    if (!clientOtpCode.trim()) {
+      setError('Please enter the 6-digit WhatsApp OTP.')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await fetch(resolveUrl('/api/auth/client/verify-otp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ countryCode, phone, code: clientOtpCode.trim() }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || data?.message || 'Invalid OTP')
+      auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
+      try {
+        await login(data.token, data.refreshToken, data.user)
+      } catch {}
       navigate('/')
-    }catch(err){ setError(err.message) } finally { setLoading(false) }
+    } catch (err) {
+      setError(err.message || 'OTP verification failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleLoginSubmit(e) {
+    e.preventDefault()
+    setError(null)
+    if (!validateEmail(email.trim())) {
+      setError('Please enter a valid email address.')
+      return
+    }
+    if (!password) {
+      setError('Please enter your password.')
+      return
+    }
+    setLoading(true)
+    try {
+      const deviceFingerprint = window.aceDesktop?.deviceFingerprint || 'desktop-app'
+      const res = await fetch(resolveUrl('/api/auth/login'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), password, deviceFingerprint }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || data?.message || 'Login failed')
+
+      if (data?.requiresDeviceOtp) {
+        setOtpRequired(true)
+        setOtpInfo(data.devOtp ? `${data.message} (OTP: ${data.devOtp})` : data.message)
+        return
+      }
+
+      auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
+      try {
+        await login(data.token, data.refreshToken, data.user)
+      } catch {}
+      navigate('/')
+    } catch (err) {
+      setError(err.message || 'Login failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleClientSignup(e) {
+    e.preventDefault()
+    setError(null)
+    if (!name.trim()) {
+      setError('Please enter your full name.')
+      return
+    }
+    if (phone.length !== maxPhoneDigits) {
+      setError(`Please enter a valid ${maxPhoneDigits}-digit mobile number for ${countryCode}.`)
+      return
+    }
+    if (!password || password.length < 6) {
+      setError('Password must be at least 6 characters.')
+      return
+    }
+    setLoading(true)
+    try {
+      const res = await fetch(resolveUrl('/api/auth/client-register'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: name.trim(),
+          countryCode,
+          phone,
+          password,
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || data?.message || 'Registration failed')
+
+      auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
+      try {
+        await login(data.token, data.refreshToken, data.user)
+      } catch {}
+      navigate('/')
+    } catch (err) {
+      setError(err.message || 'Client signup failed')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function handleVerifyOtp(e) {
+    e.preventDefault()
+    setError(null)
+    setLoading(true)
+    try {
+      const deviceFingerprint = window.aceDesktop?.deviceFingerprint || 'desktop-app'
+      const deviceLabel = window.aceDesktop?.deviceLabel || 'Ace OS Desktop'
+      const res = await fetch(resolveUrl('/api/auth/verify-device-otp'), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), code: otpCode, deviceFingerprint, deviceLabel }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data?.error || data?.message || 'Invalid OTP')
+      auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
+      try {
+        await login(data.token, data.refreshToken, data.user)
+      } catch {}
+      navigate('/')
+    } catch (err) {
+      setError(err.message || 'OTP verification failed')
+    } finally {
+      setLoading(false)
+    }
   }
 
   return (
-    <div className="auth-page-container">
-      <div className="auth-card">
-        <div style={{ marginBottom: 18 }}>
-          <span className="tech-badge">
-            <span className="status-beacon pulsing"></span> SYS_ACTIVE // AUTH_v2.4
-          </span>
-        </div>
-        <h2>Welcome Back</h2>
-        <p className="auth-subtitle">Authenticate clearance to manage client workflows, telemetry, and operations.</p>
-        
-        {error && <div className="auth-error-alert">{error}</div>}
-        {otpInfo && (
-          <div style={{ background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe', padding: '10px 12px', borderRadius: 8, fontSize: 13, marginBottom: 14 }}>
-            {otpInfo}
-          </div>
-        )}
-
-        <div className="sso-section">
-          <button
-            type="button"
-            className="sso-btn google-sso"
-            onClick={() => handleSSOLogin('google')}
-            disabled={loading || Boolean(ssoLoading)}
-          >
-            <span>🌐</span>
-            <span>{ssoLoading === 'google' ? 'Connecting to Google...' : 'Continue with Google'}</span>
-          </button>
-
-          <button
-            type="button"
-            className="sso-btn github-sso"
-            onClick={() => handleSSOLogin('github')}
-            disabled={loading || Boolean(ssoLoading)}
-          >
-            <span>🐙</span>
-            <span>{ssoLoading === 'github' ? 'Connecting to GitHub...' : 'Continue with GitHub'}</span>
-          </button>
+    <div className="ace-login-shell">
+      {/* Left Branding Panel */}
+      <aside className="ace-login-left">
+        <div className="ace-login-brand">
+          <div className="ace-login-logo-box">A</div>
+          <span>Ace OS</span>
         </div>
 
-        <div className="sso-divider">
-          <span>or sign in with email</span>
+        <div className="ace-login-hero">
+          <h1>One platform. A separate login and dashboard for every role.</h1>
+          <p>
+            Each team signs in to its own workspace and sees only what it needs. Employees manage
+            production and approvals, while clients track their brand deliverables and chat with
+            their team.
+          </p>
         </div>
 
-        {otpRequired ? (
-          <form onSubmit={submitOtp} className="auth-form" noValidate>
-            <div className="auth-field-group">
-              <label htmlFor="otp">6-Digit Device Verification Code</label>
-              <input
-                id="otp"
-                type="text"
-                maxLength={6}
-                placeholder="123456"
-                value={otpCode}
-                onChange={e=>setOtpCode(e.target.value)}
-                disabled={loading}
-              />
-            </div>
-            <button className="auth-btn-primary" type="submit" disabled={loading}>
-              {loading ? 'Verifying...' : 'Verify Device & Sign In'}
-            </button>
+        <div className="ace-login-foot">
+          Every sign-in is logged · sessions expire after 12 hours
+          <br />
+          Client portal accounts stay private to their own brand workspace
+        </div>
+      </aside>
+
+      {/* Right Auth Card */}
+      <main className="ace-login-right">
+        <div className="ace-login-card">
+          <h2>
+            {loginMode === 'employee'
+              ? 'Sign in'
+              : clientTab === 'signup'
+              ? 'New client signup'
+              : 'Client sign in'}
+          </h2>
+          <p className="ace-login-card-sub">
+            {loginMode === 'employee'
+              ? 'Choose your login portal'
+              : clientTab === 'signup'
+              ? 'Create your brand portal account'
+              : 'Access your brand deliverables & team chat'}
+          </p>
+
+          {/* Employee Login vs Client Login Switcher */}
+          <div className="ace-mode-switcher">
             <button
               type="button"
-              onClick={() => { setOtpRequired(false); setOtpCode(''); setOtpInfo(''); setError(null) }}
-              style={{ marginTop: 10, background: 'transparent', border: 'none', color: '#6b7280', cursor: 'pointer', fontSize: 13 }}
+              className={`ace-mode-btn ${loginMode === 'employee' ? 'is-active' : ''}`}
+              onClick={() => {
+                setLoginMode('employee')
+                setError(null)
+                setOtpRequired(false)
+              }}
             >
-              Back to Sign In
+              <Users size={16} />
+              <span>Employee Login</span>
             </button>
-          </form>
-        ) : (
-        <form onSubmit={submit} className="auth-form" noValidate>
-          <div className="auth-field-group">
-            <label htmlFor="email">Email Address</label>
-            <input
-              id="email"
-              type="email"
-              placeholder="name@company.com"
-              value={email}
-              onChange={e=>setEmail(e.target.value)}
-              disabled={loading || Boolean(ssoLoading)}
-            />
-            {fieldErrors.email && <div className="auth-error-message">⚠️ {fieldErrors.email}</div>}
+
+            <button
+              type="button"
+              className={`ace-mode-btn ${loginMode === 'client' ? 'is-active' : ''}`}
+              onClick={() => {
+                setLoginMode('client')
+                setClientTab('signin')
+                setError(null)
+                setOtpRequired(false)
+              }}
+            >
+              <Building2 size={16} />
+              <span>Client Login</span>
+            </button>
           </div>
 
-          <div className="auth-field-group">
-            <label htmlFor="password">Password</label>
-            <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-              <input
-                id="password"
-                type={showPassword ? 'text' : 'password'}
-                placeholder="••••••••"
-                value={password}
-                onChange={e=>setPassword(e.target.value)}
-                disabled={loading || Boolean(ssoLoading)}
-                style={{ width: '100%', paddingRight: 42 }}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(s => !s)}
-                aria-label={showPassword ? 'Hide password' : 'Show password'}
-                title={showPassword ? 'Hide password' : 'Show password'}
-                style={{
-                  position: 'absolute',
-                  right: 10,
-                  background: 'transparent',
-                  border: 'none',
-                  padding: 4,
-                  display: 'flex',
-                  alignItems: 'center',
-                  color: '#6b7280',
-                  cursor: 'pointer'
-                }}
-              >
-                {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+          {error && <div className="ace-error-box">{error}</div>}
+
+          {otpRequired ? (
+            <form onSubmit={handleVerifyOtp}>
+              {otpInfo && (
+                <div
+                  style={{
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    color: '#1d4ed8',
+                    padding: '9px 12px',
+                    borderRadius: 9,
+                    fontSize: 12.5,
+                    marginBottom: 14,
+                  }}
+                >
+                  {otpInfo}
+                </div>
+              )}
+              <div className="ace-field">
+                <label>6-Digit Verification Code</label>
+                <input
+                  type="text"
+                  className="ace-input"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value)}
+                  placeholder="Enter OTP"
+                  required
+                />
+              </div>
+              <button type="submit" className="ace-btn-submit" disabled={loading}>
+                {loading ? 'Verifying...' : 'Verify & Sign in'}
               </button>
-            </div>
-            {fieldErrors.password && <div className="auth-error-message">⚠️ {fieldErrors.password}</div>}
-          </div>
+            </form>
+          ) : loginMode === 'employee' ? (
+            /* EMPLOYEE LOGIN */
+            <form onSubmit={handleLoginSubmit}>
+              <div className="ace-field">
+                <label>Work email</label>
+                <input
+                  type="email"
+                  className="ace-input"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@acemarketingsol.com"
+                  required
+                />
+              </div>
 
-          <button className="auth-btn-primary" type="submit" disabled={loading || Boolean(ssoLoading)}>
-            {loading ? 'Signing in...' : 'Sign In'}
-          </button>
-        </form>
-        )}
+              <div className="ace-field">
+                <label>Password</label>
+                <div className="ace-input-wrap">
+                  <input
+                    type={showPassword ? 'text' : 'password'}
+                    className="ace-input"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="ace-eye-btn"
+                    onClick={() => setShowPassword((s) => !s)}
+                  >
+                    {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </div>
 
-        <div className="auth-footer-text">
-          Don't have an account? <Link to="/register">Create one here</Link>
+              <button type="submit" className="ace-btn-submit" disabled={loading}>
+                {loading ? 'Signing in...' : 'Sign in as Employee'}
+              </button>
+            </form>
+          ) : (
+            /* CLIENT LOGIN & SIGN UP (Mobile Number + Password / WhatsApp OTP) */
+            <>
+              {clientTab === 'signin' ? (
+                <>
+                  <div className="ace-sub-tabs">
+                    <button
+                      type="button"
+                      className={`ace-sub-tab ${clientAuthMethod === 'password' ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setClientAuthMethod('password')
+                        setError(null)
+                      }}
+                    >
+                      Mobile &amp; Password
+                    </button>
+                    <button
+                      type="button"
+                      className={`ace-sub-tab ${clientAuthMethod === 'otp' ? 'is-active' : ''}`}
+                      onClick={() => {
+                        setClientAuthMethod('otp')
+                        setError(null)
+                      }}
+                    >
+                      WhatsApp OTP
+                    </button>
+                  </div>
+
+                  {clientAuthMethod === 'password' ? (
+                    <form onSubmit={handleClientPasswordLogin}>
+                      <div className="ace-field">
+                        <label>Mobile Number</label>
+                        <div className="ace-phone-group">
+                          <span className="ace-country-badge">🇮🇳 +91</span>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={maxPhoneDigits}
+                            className="ace-input"
+                            value={phone}
+                            onChange={(e) => handlePhoneChange(e.target.value)}
+                            placeholder="9876543210"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div className="ace-field">
+                        <label>Password</label>
+                        <div className="ace-input-wrap">
+                          <input
+                            type={showPassword ? 'text' : 'password'}
+                            className="ace-input"
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder="••••••••"
+                            required
+                          />
+                          <button
+                            type="button"
+                            className="ace-eye-btn"
+                            onClick={() => setShowPassword((s) => !s)}
+                          >
+                            {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                          </button>
+                        </div>
+                      </div>
+
+                      <button type="submit" className="ace-btn-submit" disabled={loading}>
+                        {loading ? 'Signing in...' : 'Sign in to Client Portal'}
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={clientOtpSent ? handleClientVerifyOtp : handleClientRequestOtp}>
+                      {clientOtpInfo && (
+                        <div
+                          style={{
+                            background: '#eff6ff',
+                            border: '1px solid #bfdbfe',
+                            color: '#1d4ed8',
+                            padding: '10px 13px',
+                            borderRadius: 10,
+                            fontSize: 13,
+                            marginBottom: 15,
+                          }}
+                        >
+                          {clientOtpInfo}
+                        </div>
+                      )}
+
+                      <div className="ace-field">
+                        <label>Mobile Number</label>
+                        <div className="ace-phone-group">
+                          <span className="ace-country-badge">🇮🇳 +91</span>
+                          <input
+                            type="tel"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            maxLength={maxPhoneDigits}
+                            className="ace-input"
+                            value={phone}
+                            onChange={(e) => handlePhoneChange(e.target.value)}
+                            placeholder="9876543210"
+                            disabled={clientOtpSent}
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      {clientOtpSent && (
+                        <div className="ace-field">
+                          <label>6-Digit WhatsApp OTP</label>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            maxLength={6}
+                            className="ace-input"
+                            value={clientOtpCode}
+                            onChange={(e) => setClientOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                            placeholder="Enter 6-digit OTP"
+                            required
+                          />
+                        </div>
+                      )}
+
+                      <button type="submit" className="ace-btn-submit" disabled={loading}>
+                        {loading
+                          ? 'Please wait...'
+                          : clientOtpSent
+                          ? 'Verify OTP & Sign in'
+                          : 'Send WhatsApp OTP'}
+                      </button>
+
+                      {clientOtpSent && (
+                        <div style={{ marginTop: 10, textAlign: 'center' }}>
+                          <button
+                            type="button"
+                            className="ace-link-btn"
+                            onClick={() => {
+                              setClientOtpSent(false)
+                              setClientOtpCode('')
+                              setClientOtpInfo('')
+                            }}
+                          >
+                            Change mobile number
+                          </button>
+                        </div>
+                      )}
+                    </form>
+                  )}
+                </>
+              ) : (
+                <form onSubmit={handleClientSignup}>
+                  <div className="ace-field">
+                    <label>Your Full Name</label>
+                    <input
+                      type="text"
+                      className="ace-input"
+                      value={name}
+                      onChange={(e) => setName(e.target.value)}
+                      placeholder="e.g. Rahul Sharma"
+                      required
+                    />
+                  </div>
+
+                  <div className="ace-field">
+                    <label>Mobile Number</label>
+                    <div className="ace-phone-group">
+                      <span className="ace-country-badge">🇮🇳 +91</span>
+                      <input
+                        type="tel"
+                        inputMode="numeric"
+                        pattern="[0-9]*"
+                        maxLength={maxPhoneDigits}
+                        className="ace-input"
+                        value={phone}
+                        onChange={(e) => handlePhoneChange(e.target.value)}
+                        placeholder="9876543210"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div className="ace-field">
+                    <label>Create Password</label>
+                    <div className="ace-input-wrap">
+                      <input
+                        type={showPassword ? 'text' : 'password'}
+                        className="ace-input"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 6 characters"
+                        required
+                      />
+                      <button
+                        type="button"
+                        className="ace-eye-btn"
+                        onClick={() => setShowPassword((s) => !s)}
+                      >
+                        {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
+                      </button>
+                    </div>
+                  </div>
+
+                  <button type="submit" className="ace-btn-submit" disabled={loading}>
+                    {loading ? 'Creating account...' : 'Create Client Account'}
+                  </button>
+                </form>
+              )}
+
+              <div className="ace-auth-footer">
+                {clientTab === 'signin' ? (
+                  <>
+                    <span>New client?</span>
+                    <button
+                      type="button"
+                      className="ace-link-btn"
+                      onClick={() => {
+                        setClientTab('signup')
+                        setError(null)
+                      }}
+                    >
+                      Create an account →
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span>Already have a client account?</span>
+                    <button
+                      type="button"
+                      className="ace-link-btn"
+                      onClick={() => {
+                        setClientTab('signin')
+                        setError(null)
+                      }}
+                    >
+                      Sign in →
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
         </div>
-      </div>
+      </main>
     </div>
   )
 }

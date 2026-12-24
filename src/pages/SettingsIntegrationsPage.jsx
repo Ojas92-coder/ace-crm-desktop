@@ -67,6 +67,9 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   const [activeSection, setActiveSection] = useState('home'); // 'home' | 'db-sync' | 'notifications' | 'drive' | 'gemini' | 'whatsapp'
   const [testing, setTesting] = useState(false);
   const [syncingDb, setSyncingDb] = useState(false);
+  const [syncStartHour, setSyncStartHour] = useState(0);
+  const [syncEndHour, setSyncEndHour] = useState(3);
+  const [savingSyncWindow, setSavingSyncWindow] = useState(false);
   const [showSyncConfirmModal, setShowSyncConfirmModal] = useState(false);
   const [syncConfirmChecked, setSyncConfirmChecked] = useState(false);
   const [message, setMessage] = useState('');
@@ -240,6 +243,10 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
       if (dbRes.ok) {
         const d = await dbRes.json();
         setDbStatus(d.status || null);
+        if (d.status) {
+          setSyncStartHour(Number(d.status.syncWindowStartHour ?? 0));
+          setSyncEndHour(Number(d.status.syncWindowEndHour ?? 3));
+        }
       }
       if (platRes.ok) {
         const p = await platRes.json();
@@ -379,6 +386,27 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   function handleSyncDb() {
     setSyncConfirmChecked(false);
     setShowSyncConfirmModal(true);
+  }
+
+  async function handleSaveSyncWindow() {
+    setSavingSyncWindow(true);
+    setError('');
+    setMessage('');
+    try {
+      const res = await api.authFetch('/api/security/db-sync-window', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ startHour: Number(syncStartHour), endHour: Number(syncEndHour) }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || data.message || 'Failed to update sync window');
+      if (data.status) setDbStatus(data.status);
+      setMessage(data.message || 'Auto-sync window updated!');
+    } catch (err) {
+      setError(err.message || 'Failed to update sync window');
+    } finally {
+      setSavingSyncWindow(false);
+    }
   }
 
   async function executeManualDbSync() {
@@ -1286,6 +1314,40 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                 <strong style={{ color: dbStatus?.isSyncWindowNow ? 'var(--success)' : 'var(--text)' }}>
                   {dbStatus?.isSyncWindowNow ? 'Active Window (Syncing Automatically)' : `Scheduled (${dbStatus?.syncWindow || '12:00 AM - 03:00 AM'})`}
                 </strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 8, flexWrap: 'wrap' }}>
+                  <select
+                    value={syncStartHour}
+                    onChange={(e) => setSyncStartHour(Number(e.target.value))}
+                    style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--text)', fontSize: 11.5 }}
+                    title="Auto-sync start hour"
+                  >
+                    {Array.from({ length: 24 }, (_, h) => {
+                      const lbl = `${String(h % 12 === 0 ? 12 : h % 12).padStart(2, '0')}:00 ${h >= 12 ? 'PM' : 'AM'}`;
+                      return <option key={h} value={h}>{lbl}</option>;
+                    })}
+                  </select>
+                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>to</span>
+                  <select
+                    value={syncEndHour}
+                    onChange={(e) => setSyncEndHour(Number(e.target.value))}
+                    style={{ padding: '4px 6px', borderRadius: 6, border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--text)', fontSize: 11.5 }}
+                    title="Auto-sync end hour"
+                  >
+                    {Array.from({ length: 24 }, (_, h) => {
+                      const lbl = `${String(h % 12 === 0 ? 12 : h % 12).padStart(2, '0')}:00 ${h >= 12 ? 'PM' : 'AM'}`;
+                      return <option key={h} value={h}>{lbl}</option>;
+                    })}
+                  </select>
+                  <button
+                    type="button"
+                    className="btn-dash-action"
+                    disabled={savingSyncWindow}
+                    onClick={handleSaveSyncWindow}
+                    style={{ padding: '4px 9px', fontSize: 11.5 }}
+                  >
+                    {savingSyncWindow ? 'Saving...' : 'Set'}
+                  </button>
+                </div>
               </div>
               <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
                 <div style={{ fontSize: 11.5, color: 'var(--muted)', marginBottom: 4 }}>Last Successful Sync</div>
