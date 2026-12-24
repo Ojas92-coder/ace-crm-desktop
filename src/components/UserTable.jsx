@@ -1,68 +1,112 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import {
-  Users as UsersIcon,
-  Shield,
-  UserCheck,
-  Building2,
-  Search,
-  Plus,
-  Trash2,
-  Edit3,
-  X,
-  Layers,
-  List
-} from 'lucide-react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { Pencil, Trash2 } from 'lucide-react'
 import { authFetch } from '../utils/api'
 import auth from '../utils/auth'
-import UserForm from './UserForm'
-import './dashboard.css'
 
-function personLabel(user) {
-  return user?.fullName || user?.username || user?.email || 'User'
+const DEPARTMENTS = [
+  { label: 'Operations', pillCls: 'd-ops' },
+  { label: 'Social media', pillCls: 'd-social' },
+  { label: 'Ad run', pillCls: 'd-ad' },
+  { label: 'Video', pillCls: 'd-video' },
+  { label: 'Graphics', pillCls: 'd-graphics' },
+  { label: 'Website', pillCls: 'd-website' },
+  { label: 'Sales', pillCls: 'd-sales' },
+]
+
+const ACCESS_OPTIONS = [
+  { value: 'user', label: 'Employee' },
+  { value: 'department_head', label: 'Manager' },
+  { value: 'operations', label: 'Ops' },
+  { value: 'sales', label: 'Sales' },
+  { value: 'admin', label: 'Admin' },
+]
+
+function getInitials(name) {
+  const clean = String(name || 'U').trim()
+  const parts = clean.split(/\s+/)
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase()
+  return (parts[0][0] + parts[1][0]).toUpperCase()
 }
 
-function departmentHeadId(user) {
-  if (!user?.departmentHead) return ''
-  return typeof user.departmentHead === 'object' ? user.departmentHead._id : user.departmentHead
+function personLabel(user) {
+  return user?.fullName || user?.full_name || user?.name || user?.username || 'User'
 }
 
 function normalizeRole(role) {
   const value = String(role || '').toLowerCase().trim().replace(/\s+/g, '_').replace(/-/g, '_')
-  return value === 'departmenthead' ? 'department_head' : value
+  if (value === 'departmenthead' || value === 'dept_manager') return 'department_head'
+  return value
 }
 
 function primaryRole(user) {
-  const roles = (user?.roles || ['user']).map(normalizeRole)
+  const roles = (user?.roles || [user?.role || 'user']).map(normalizeRole)
   if (roles.includes('superadmin')) return 'superadmin'
+  if (roles.includes('founder')) return 'founder'
   if (roles.includes('admin')) return 'admin'
+  if (roles.includes('operations')) return 'operations'
   if (roles.includes('department_head')) return 'department_head'
+  if (roles.includes('sales')) return 'sales'
+  if (roles.includes('client')) return 'client'
   return 'user'
 }
 
-function roleLabel(role) {
+function accessLabel(role) {
   if (role === 'superadmin') return 'Super Admin'
+  if (role === 'founder') return 'Founder'
   if (role === 'admin') return 'Admin'
-  if (role === 'department_head') return 'Dept Head'
-  return 'Specialist'
+  if (role === 'operations') return 'Ops'
+  if (role === 'department_head') return 'Manager'
+  if (role === 'sales') return 'Sales'
+  return 'Employee'
 }
 
-export default function UserTable({ refresh, onChange, openNewTrigger, onResetNewTrigger }) {
+function deptPillClass(dept) {
+  const d = String(dept || '').toLowerCase()
+  if (d.includes('social')) return 'te-dept-pill d-social'
+  if (d.includes('op')) return 'te-dept-pill d-ops'
+  if (d.includes('ad')) return 'te-dept-pill d-ad'
+  if (d.includes('video') || d.includes('reel')) return 'te-dept-pill d-video'
+  if (d.includes('graphic')) return 'te-dept-pill d-graphics'
+  if (d.includes('web')) return 'te-dept-pill d-website'
+  if (d.includes('sales')) return 'te-dept-pill d-sales'
+  return 'te-dept-pill'
+}
+
+export default function UserTable({ refresh, onChange, openNewTrigger }) {
   const [users, setUsers] = useState([])
-  const [loading, setLoading] = useState(false)
-  const [selected, setSelected] = useState(null)
-  const [showForm, setShowForm] = useState(false)
-  const [search, setSearch] = useState('')
-  const [viewMode, setViewMode] = useState('table') // 'table' or 'departments'
+  const [loading, setLoading] = useState(true)
+  const [deptFilter, setDeptFilter] = useState('all')
+  const [editingUser, setEditingUser] = useState(null)
+  const [saving, setSaving] = useState(false)
+  const [feedback, setFeedback] = useState('')
+  const [errorMsg, setErrorMsg] = useState('')
+  const nameInputRef = useRef(null)
+
+  const todayStr = new Date().toISOString().slice(0, 10)
+  const [fullName, setFullName] = useState('')
+  const [phone, setPhone] = useState('')
+  const [email, setEmail] = useState('')
+  const [department, setDepartment] = useState('Video')
+  const [designation, setDesignation] = useState('')
+  const [accessRole, setAccessRole] = useState('user')
+  const [reportsToId, setReportsToId] = useState('')
+  const [joiningDate, setJoiningDate] = useState(todayStr)
+  const [sendWhatsAppInvite, setSendWhatsAppInvite] = useState(true)
+  const [addDailyDigest, setAddDailyDigest] = useState(true)
+
+  const current = auth.getUser()
+  const currentRoles = current?.roles || (current?.role ? [current.role] : [])
+  const isAdmin = currentRoles.some((r) => typeof r === 'string' && ['admin', 'superadmin', 'founder'].includes(r.toLowerCase()))
 
   async function load() {
     setLoading(true)
     try {
       const res = await authFetch('/api/users')
-      if (!res.ok) throw new Error('Failed to load users')
-      const list = await res.json()
-      setUsers(list)
-    } catch (e) {
-      console.error(e)
+      if (res.ok) {
+        const data = await res.json()
+        const arr = Array.isArray(data) ? data : Array.isArray(data?.users) ? data.users : []
+        setUsers(arr.filter((u) => primaryRole(u) !== 'client'))
+      }
     } finally {
       setLoading(false)
     }
@@ -73,403 +117,466 @@ export default function UserTable({ refresh, onChange, openNewTrigger, onResetNe
   }, [refresh])
 
   useEffect(() => {
-    if (openNewTrigger) {
-      openNew()
-      onResetNewTrigger && onResetNewTrigger()
+    if (openNewTrigger > 0) {
+      resetForm()
+      setTimeout(() => nameInputRef.current?.focus(), 60)
     }
   }, [openNewTrigger])
 
-  const current = auth.getUser()
-  const currentRoles = current?.roles || (current?.role ? [current.role] : [])
-  const isSuperAdmin = currentRoles.some(r => String(r).toLowerCase() === 'superadmin')
-  const isAdmin = currentRoles.some(r => typeof r === 'string' && ['admin', 'superadmin'].includes(r.toLowerCase()))
+  function resetForm() {
+    setEditingUser(null)
+    setFullName('')
+    setPhone('')
+    setEmail('')
+    setDepartment('Video')
+    setDesignation('')
+    setAccessRole('user')
+    setReportsToId('')
+    setJoiningDate(todayStr)
+    setErrorMsg('')
+  }
 
-  const departmentGroups = useMemo(() => {
-    const grouped = new Map()
-    users.forEach(user => {
-      const name = user.department || 'General Operations'
-      const group = grouped.get(name) || { name, heads: [], members: [] }
-      if (primaryRole(user) === 'user' && departmentHeadId(user)) group.members.push(user)
-      else group.heads.push(user)
-      grouped.set(name, group)
-    })
+  function startEdit(u) {
+    setEditingUser(u)
+    setFullName(personLabel(u))
+    setPhone(u.phone || u.contact_number || '')
+    setEmail(u.email || '')
+    setDepartment(u.department || 'Operations')
+    setDesignation(u.designation || '')
+    const r = primaryRole(u)
+    setAccessRole(ACCESS_OPTIONS.some((o) => o.value === r) ? r : 'user')
+    setReportsToId(u.departmentHead?.id || u.department_head_id || '')
+    setErrorMsg('')
+    setFeedback('')
+  }
 
-    return Array.from(grouped.values()).sort((a, b) => {
-      if (a.name === 'General Operations') return 1
-      if (b.name === 'General Operations') return -1
-      return a.name.localeCompare(b.name)
-    })
+  const managerOptions = useMemo(() => {
+    return users.filter((u) =>
+      ['superadmin', 'founder', 'admin', 'department_head', 'operations'].includes(primaryRole(u))
+    )
   }, [users])
 
-  const adminCount = users.filter(user => ['admin', 'superadmin'].includes(primaryRole(user))).length
-  const headCount = users.filter(user => primaryRole(user) === 'department_head').length
-  const subUserCount = users.filter(user => primaryRole(user) === 'user').length
-  const canManageUser = user => isSuperAdmin || ['department_head', 'user'].includes(primaryRole(user))
+  const kpis = useMemo(() => {
+    const depts = new Set(users.map((u) => u.department).filter(Boolean)).size
+    const managers = users.filter((u) =>
+      ['department_head', 'admin', 'superadmin', 'founder'].includes(primaryRole(u))
+    ).length
+    const invitesPending = users.filter((u) => u.is_active === 0).length
+    return { total: users.length, depts, managers, invitesPending }
+  }, [users])
 
-  function openNew() {
-    if (!isAdmin) return alert('You need admin rights to invite users')
-    setSelected(null)
-    setShowForm(true)
-  }
+  const visibleUsers = useMemo(() => {
+    if (deptFilter === 'all') return users
+    return users.filter((u) => String(u.department || '').toLowerCase() === deptFilter.toLowerCase())
+  }, [users, deptFilter])
 
-  function openEdit(u) {
-    if (!isAdmin) return alert('You need admin rights to edit users')
-    setSelected(u)
-    setShowForm(true)
-  }
+  async function handleSubmit(e) {
+    e.preventDefault()
+    if (!isAdmin) return setErrorMsg('Admin rights required to add or update employees')
+    if (!fullName.trim() || !email.trim()) return setErrorMsg('Full name and work email are required')
 
-  async function doDelete(id) {
-    if (!confirm('Are you sure you want to delete this user?')) return
+    setSaving(true)
+    setErrorMsg('')
+    setFeedback('')
     try {
-      const res = await authFetch('/api/users/' + id, { method: 'DELETE' })
-      if (!res.ok) throw new Error('Delete failed')
+      const payload = {
+        fullName: fullName.trim(),
+        email: email.trim(),
+        username: email.trim().split('@')[0],
+        phone: phone.trim(),
+        contactNumber: phone.trim(),
+        designation: designation.trim(),
+        department,
+        roles: [accessRole],
+        departmentHeadId: reportsToId ? Number(reportsToId) : null,
+      }
+
+      const res = editingUser
+        ? await authFetch(`/api/users/${editingUser._id || editingUser.id}`, {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+          })
+        : await authFetch('/api/users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...payload, password: 'AceTeam@123' }),
+          })
+
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setErrorMsg(data.message || data.error || 'Failed to save employee')
+        return
+      }
+
+      setFeedback(editingUser ? 'Employee updated!' : 'Employee added & access configured!')
+      resetForm()
       await load()
       onChange && onChange()
-    } catch (e) {
-      alert(e.message || 'Error deleting user')
+      setTimeout(() => setFeedback(''), 3000)
+    } finally {
+      setSaving(false)
     }
   }
 
-  const [teamFilter, setTeamFilter] = useState('all') // 'all' | 'video' | 'graphic'
+  async function handleRemoveUser() {
+    if (!editingUser || !isAdmin) return
+    if (!window.confirm(`Delete ${personLabel(editingUser)}? This will remove their login and payroll access.`)) return
+    setErrorMsg('')
+    const res = await authFetch(`/api/users/${editingUser._id || editingUser.id}`, { method: 'DELETE' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      setErrorMsg(data.message || data.error || 'Failed to delete employee')
+      return
+    }
+    setFeedback('Employee offboarded!')
+    resetForm()
+    await load()
+    onChange && onChange()
+    setTimeout(() => setFeedback(''), 3000)
+  }
 
-  const filteredUsers = useMemo(() => {
-    return users.filter(u => {
-      const dept = String(u.department || '').toLowerCase()
-      if (teamFilter === 'video') {
-        if (!dept.includes('video') && !dept.includes('reel') && !dept.includes('motion') && !dept.includes('edit')) return false
-      } else if (teamFilter === 'graphic') {
-        if (!dept.includes('graphic') && !dept.includes('visual') && !dept.includes('design') && !dept.includes('carousel') && !dept.includes('art')) return false
-      }
-
-      if (!search.trim()) return true
-      const s = search.toLowerCase()
-      const name = (u.fullName || u.username || '').toLowerCase()
-      const email = (u.email || '').toLowerCase()
-      const role = roleLabel(primaryRole(u)).toLowerCase()
-      return name.includes(s) || email.includes(s) || dept.includes(s) || role.includes(s)
-    })
-  }, [users, search, teamFilter])
+  async function handleDeleteRow(u) {
+    if (!isAdmin) return
+    const name = personLabel(u)
+    if (!window.confirm(`Delete ${name}? This will remove their login and payroll access.`)) return
+    setErrorMsg('')
+    setFeedback('')
+    const res = await authFetch(`/api/users/${u._id || u.id}`, { method: 'DELETE' })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      setErrorMsg(data.message || data.error || 'Failed to delete employee')
+      return
+    }
+    if (editingUser && (editingUser._id || editingUser.id) === (u._id || u.id)) {
+      resetForm()
+    }
+    setFeedback(`${name} deleted!`)
+    await load()
+    onChange && onChange()
+    setTimeout(() => setFeedback(''), 3000)
+  }
 
   return (
-    <div className="user-management-container">
-      {/* 1. Top Executive KPI Ribbon */}
-      <section className="dash-kpi-ribbon" style={{ marginBottom: 24 }}>
-        <div className="kpi-card card-indigo">
-          <div className="kpi-icon-wrap icon-indigo">
-            <UsersIcon size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Workforce Roster</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{users.length}</span>
-              <span className="kpi-sub-badge badge-active">{subUserCount} Specialists</span>
-            </div>
-            <span className="kpi-footer-note">Active profiles in directory</span>
-          </div>
+    <div>
+      {/* 4 KPI Summary Cards */}
+      <section className="te-kpi-grid">
+        <div className="te-kpi-card">
+          <span className="te-kpi-label">Team members</span>
+          <span className="te-kpi-value">{kpis.total}</span>
         </div>
 
-        <div className="kpi-card card-emerald">
-          <div className="kpi-icon-wrap icon-emerald">
-            <Building2 size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Departments</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{departmentGroups.length}</span>
-              <span className="kpi-sub-badge badge-emerald">Structured Units</span>
-            </div>
-            <span className="kpi-footer-note">Cross-department workflows</span>
-          </div>
+        <div className="te-kpi-card">
+          <span className="te-kpi-label">Departments</span>
+          <span className="te-kpi-value">{kpis.depts}</span>
         </div>
 
-        <div className="kpi-card card-purple">
-          <div className="kpi-icon-wrap icon-purple">
-            <UserCheck size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Department Heads</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{headCount}</span>
-              <span className="kpi-sub-badge badge-purple">Team Leads</span>
-            </div>
-            <span className="kpi-footer-note">Reporting & review managers</span>
-          </div>
+        <div className="te-kpi-card">
+          <span className="te-kpi-label">Managers</span>
+          <span className="te-kpi-value">{kpis.managers}</span>
         </div>
 
-        <div className="kpi-card card-rose">
-          <div className="kpi-icon-wrap icon-rose">
-            <Shield size={22} strokeWidth={2.2} />
-          </div>
-          <div className="kpi-content">
-            <span className="kpi-label">Platform Admins</span>
-            <div className="kpi-number-row">
-              <span className="kpi-number">{adminCount}</span>
-              <span className="kpi-sub-badge badge-danger">Elevated Access</span>
-            </div>
-            <span className="kpi-footer-note">Admin & security controllers</span>
-          </div>
+        <div className="te-kpi-card is-peach">
+          <span className="te-kpi-label">Invites pending</span>
+          <span className="te-kpi-value">{kpis.invitesPending}</span>
         </div>
       </section>
 
-      {/* 2. Control Toolbar */}
-      <div className="clients-filter-bar">
-        <div className="clients-search-box">
-          <Search size={16} className="search-icon" />
-          <input
-            placeholder="Search team members by name, email, department or role..."
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-          />
-          {search && (
-            <button type="button" className="btn-clear-search" onClick={() => setSearch('')}>
-              <X size={14} />
+      {/* Main 2-Column Layout */}
+      <div className="te-main-grid">
+        {/* Left: Team Directory Table */}
+        <section className="te-table-card">
+          <div className="te-filter-pills">
+            <button
+              type="button"
+              className={`te-filter-pill ${deptFilter === 'all' ? 'active' : ''}`}
+              onClick={() => setDeptFilter('all')}
+            >
+              All {users.length}
             </button>
-          )}
-        </div>
+            {DEPARTMENTS.map((d) => (
+              <button
+                key={d.label}
+                type="button"
+                className={`te-filter-pill ${deptFilter === d.label ? 'active' : ''}`}
+                onClick={() => setDeptFilter(deptFilter === d.label ? 'all' : d.label)}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
 
-        <div className="clients-status-tabs" style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            className={`filter-pill ${teamFilter === 'all' && viewMode === 'table' ? 'active' : ''}`}
-            onClick={() => { setTeamFilter('all'); setViewMode('table') }}
-          >
-            <span>All Members ({users.length})</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-pill ${teamFilter === 'video' ? 'active' : ''}`}
-            onClick={() => { setTeamFilter('video'); setViewMode('table') }}
-            style={{ borderColor: teamFilter === 'video' ? '#06b6d4' : undefined }}
-          >
-            <span>🎬 Video Team</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-pill ${teamFilter === 'graphic' ? 'active' : ''}`}
-            onClick={() => { setTeamFilter('graphic'); setViewMode('table') }}
-            style={{ borderColor: teamFilter === 'graphic' ? '#ec4899' : undefined }}
-          >
-            <span>🎨 Graphic Team</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-pill ${viewMode === 'departments' ? 'active' : ''}`}
-            onClick={() => setViewMode('departments')}
-          >
-            <Layers size={14} />
-            <span>Groups ({departmentGroups.length})</span>
-          </button>
-        </div>
-      </div>
-
-      {/* 3. Main Content: Table or Department View */}
-      {viewMode === 'departments' ? (
-        <div className="department-grid" style={{ marginTop: 0 }}>
-          {departmentGroups.map(group => (
-            <section className="department-card" key={group.name}>
-              <div className="department-card-head">
-                <div>
-                  <h4>{group.name}</h4>
-                  <p>
-                    {group.heads.length} head{group.heads.length === 1 ? '' : 's'} · {group.members.length} member{group.members.length === 1 ? '' : 's'}
-                  </p>
-                </div>
-                <span className="pill-count">{group.heads.length + group.members.length}</span>
-              </div>
-              <div className="department-users">
-                {group.heads.map(head => (
-                  <div className="department-user head" key={head._id}>
-                    <div className="user-avatar-tiny">
-                      {(personLabel(head) || 'U').charAt(0).toUpperCase()}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <strong>{personLabel(head)}</strong>
-                      <span>{roleLabel(primaryRole(head))}</span>
-                    </div>
-                  </div>
-                ))}
-                {group.members.map(member => (
-                  <div className="department-user" key={member._id}>
-                    <div className="user-avatar-tiny member">
-                      {(personLabel(member) || 'U').charAt(0).toUpperCase()}
-                    </div>
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <strong>{personLabel(member)}</strong>
-                      <span>Under {personLabel(member.departmentHead)}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          ))}
-        </div>
-      ) : (
-        <div className="user-table-card">
-          <div className="user-table">
-            {loading ? (
-              <div className="dash-loading-card" style={{ padding: '60px 20px' }}>
-                <div className="dash-spinner"></div>
-                <p>Loading team directory...</p>
-              </div>
-            ) : filteredUsers.length > 0 ? (
-              <table>
-                <thead>
+          <div className="te-table-wrap">
+            <table className="te-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>Department</th>
+                  <th>Access</th>
+                  <th>Reports to</th>
+                  <th>Open tasks</th>
+                  <th>Status</th>
+                  {isAdmin && <th>Actions</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {loading ? (
                   <tr>
-                    <th>Member</th>
-                    <th>Email Address</th>
-                    <th>Department</th>
-                    <th>Reporting Lead</th>
-                    <th>Access Role</th>
-                    <th>Client Deal Access</th>
-                    <th style={{ textAlign: 'right' }}>Actions</th>
+                    <td colSpan={isAdmin ? 7 : 6} style={{ textAlign: 'center', padding: 32, color: '#6b7280' }}>
+                      Loading team members...
+                    </td>
                   </tr>
-                </thead>
-                <tbody>
-                  {filteredUsers.map(u => {
+                ) : visibleUsers.length === 0 ? (
+                  <tr>
+                    <td colSpan={isAdmin ? 7 : 6} style={{ textAlign: 'center', padding: 32, color: '#6b7280' }}>
+                      No team members in this department.
+                    </td>
+                  </tr>
+                ) : (
+                  visibleUsers.map((u) => {
+                    const name = personLabel(u)
                     const role = primaryRole(u)
-                    const initial = (personLabel(u) || 'U').charAt(0).toUpperCase()
+                    const dept = u.department || 'Operations'
+                    const headName = u.departmentHead?.name || '—'
+                    const isActive = u.is_active !== 0
+                    const isSelected = editingUser && (editingUser._id || editingUser.id) === (u._id || u.id)
+
                     return (
-                      <tr key={u._id}>
+                      <tr
+                        key={u._id || u.id}
+                        className={isSelected ? 'is-editing' : ''}
+                        onClick={() => startEdit(u)}
+                        title="Click to edit"
+                      >
                         <td>
-                          <div className="user-name-cell" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                            <div className="user-avatar-circle">
-                              {initial}
-                            </div>
+                          <div className="te-name-cell">
+                            <span className="te-avatar">{getInitials(name)}</span>
                             <div>
-                              <strong>{personLabel(u)}</strong>
-                              <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-                                @{u.username || 'user'}
-                              </span>
+                              <div className="te-emp-name">{name}</div>
+                              <div className="te-emp-sub">{u.designation || accessLabel(role)}</div>
                             </div>
                           </div>
                         </td>
                         <td>
-                          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12.5 }}>{u.email}</span>
+                          <span className={deptPillClass(dept)}>{dept}</span>
                         </td>
+                        <td>{accessLabel(role)}</td>
+                        <td>{headName}</td>
+                        <td>{u.openTasks ?? 0}</td>
                         <td>
-                          {(() => {
-                            const d = String(u.department || '').toLowerCase()
-                            const isVid = d.includes('video') || d.includes('reel') || d.includes('motion')
-                            const isGfx = d.includes('graphic') || d.includes('visual') || d.includes('design') || d.includes('carousel')
-                            return (
-                              <span
-                                className="dept-chip"
-                                style={{
-                                  background: isVid ? 'rgba(6, 182, 212, 0.12)' : isGfx ? 'rgba(236, 72, 153, 0.12)' : undefined,
-                                  color: isVid ? '#06b6d4' : isGfx ? '#ec4899' : undefined,
-                                  borderColor: isVid ? 'rgba(6, 182, 212, 0.3)' : isGfx ? 'rgba(236, 72, 153, 0.3)' : undefined
-                                }}
-                              >
-                                {isVid ? '🎬 ' : isGfx ? '🎨 ' : ''}{u.department || 'General'}
-                              </span>
-                            )
-                          })()}
-                        </td>
-                        <td>
-                          {u.departmentHead ? (
-                            <span style={{ fontSize: 13, fontWeight: 550 }}>
-                              {personLabel(u.departmentHead)}
-                            </span>
-                          ) : (
-                            <span style={{ color: 'var(--muted)', fontSize: 12 }}>None (Lead)</span>
-                          )}
-                        </td>
-                        <td>
-                          <span className={`role-pill role-${role}`}>
-                            {roleLabel(role)}
+                          <span className={isActive ? 'te-status-active' : 'te-status-pending'}>
+                            {isActive ? 'Active' : 'Pending'}
                           </span>
                         </td>
-                        <td>
-                          <button
-                            type="button"
-                            disabled={!isAdmin || !canManageUser(u)}
-                            onClick={async () => {
-                              try {
-                                const res = await authFetch(`/api/users/${u._id}`, {
-                                  method: 'PUT',
-                                  headers: { 'Content-Type': 'application/json' },
-                                  body: JSON.stringify({ canDealClients: !u.canDealClients }),
-                                })
-                                if (res.ok) {
-                                  setUsers((prev) =>
-                                    prev.map((item) =>
-                                      item._id === u._id ? { ...item, canDealClients: !u.canDealClients } : item
-                                    )
-                                  )
-                                }
-                              } catch {}
-                            }}
-                            title="Toggle whether clients can assign tasks to this employee"
-                            style={{
-                              padding: '4px 10px',
-                              borderRadius: 999,
-                              fontSize: 11.5,
-                              fontWeight: 700,
-                              border: '1px solid',
-                              cursor: isAdmin && canManageUser(u) ? 'pointer' : 'default',
-                              background: u.canDealClients ? '#dcfce7' : 'var(--bg-subtle, #f1f5f9)',
-                              borderColor: u.canDealClients ? '#86efac' : 'var(--border, #e2e8f0)',
-                              color: u.canDealClients ? '#15803d' : 'var(--muted, #64748b)',
-                            }}
-                          >
-                            {u.canDealClients ? 'Allowed' : 'No Access'}
-                          </button>
-                        </td>
-                        <td className="actions" style={{ textAlign: 'right' }}>
-                          {isAdmin && canManageUser(u) ? (
-                            <div style={{ display: 'inline-flex', gap: 8 }}>
+                        {isAdmin && (
+                          <td>
+                            <div className="te-row-actions">
                               <button
                                 type="button"
-                                onClick={() => openEdit(u)}
-                                className="btn-dash-action"
-                                style={{ padding: '5px 10px', fontSize: 12 }}
-                                title="Edit user settings"
+                                className="te-icon-btn"
+                                title="Edit employee"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  startEdit(u)
+                                  setTimeout(() => nameInputRef.current?.focus(), 40)
+                                }}
                               >
-                                <Edit3 size={13} />
-                                <span>Edit</span>
+                                <Pencil size={14} />
                               </button>
                               <button
                                 type="button"
-                                onClick={() => doDelete(u._id)}
-                                className="btn-dash-action"
-                                style={{ padding: '5px 10px', fontSize: 12, color: '#ef4444' }}
-                                title="Delete user"
+                                className="te-icon-btn is-delete"
+                                title="Delete employee"
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  handleDeleteRow(u)
+                                }}
                               >
-                                <Trash2 size={13} />
+                                <Trash2 size={14} />
                               </button>
                             </div>
-                          ) : (
-                            <span style={{ fontSize: 11, color: 'var(--muted)' }}>Restricted</span>
-                          )}
-                        </td>
+                          </td>
+                        )}
                       </tr>
                     )
-                  })}
-                </tbody>
-              </table>
-            ) : (
-              <div className="empty-sub-state" style={{ padding: '60px 20px' }}>
-                <UsersIcon size={36} color="var(--muted)" />
-                <h4>No members found</h4>
-                <p>{search ? `No team members matched "${search}".` : 'No users registered yet.'}</p>
+                  })
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        {/* Right: Add Employee Form + What Happens Automatically */}
+        <aside className="te-right-col">
+          <div className="te-form-card">
+            <h2 className="te-form-title">{editingUser ? 'Edit employee' : 'Add employee'}</h2>
+
+            {errorMsg && (
+              <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#fef2f2', color: '#dc2626', fontSize: 12.5, fontWeight: 600 }}>
+                {errorMsg}
               </div>
             )}
-          </div>
-        </div>
-      )}
+            {feedback && (
+              <div style={{ marginBottom: 10, padding: '8px 10px', borderRadius: 8, background: '#ecfdf5', color: '#059669', fontSize: 12.5, fontWeight: 600 }}>
+                {feedback}
+              </div>
+            )}
 
-      {showForm && (
-        <UserForm
-          user={selected}
-          users={users}
-          currentUser={current}
-          onClose={() => {
-            setShowForm(false)
-            load()
-            onChange && onChange()
-          }}
-        />
-      )}
+            <form className="te-form" onSubmit={handleSubmit}>
+              <div className="te-field">
+                <label>Full name</label>
+                <input
+                  ref={nameInputRef}
+                  type="text"
+                  placeholder="e.g. Kunal Verma"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="te-field">
+                <label>WhatsApp number</label>
+                <input
+                  type="text"
+                  placeholder="+91 98xxx xxxxx"
+                  value={phone}
+                  onChange={(e) => setPhone(e.target.value)}
+                />
+              </div>
+
+              <div className="te-field">
+                <label>Work email</label>
+                <input
+                  type="email"
+                  placeholder="name@acemarketingsol.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="te-field">
+                <label>Department</label>
+                <div className="te-dept-choices">
+                  {DEPARTMENTS.map((d) => (
+                    <button
+                      key={d.label}
+                      type="button"
+                      className={`te-dept-choice ${d.pillCls} ${department === d.label ? 'active' : ''}`}
+                      onClick={() => setDepartment(d.label)}
+                    >
+                      {d.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="te-field-grid">
+                <div className="te-field">
+                  <label>Job title</label>
+                  <input
+                    type="text"
+                    placeholder="e.g. Video editor"
+                    value={designation}
+                    onChange={(e) => setDesignation(e.target.value)}
+                  />
+                </div>
+
+                <div className="te-field">
+                  <label>Access level</label>
+                  <select value={accessRole} onChange={(e) => setAccessRole(e.target.value)}>
+                    {ACCESS_OPTIONS.map((o) => (
+                      <option key={o.value} value={o.value}>{o.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="te-field-grid">
+                <div className="te-field">
+                  <label>Reports to</label>
+                  <select value={reportsToId} onChange={(e) => setReportsToId(e.target.value)}>
+                    <option value="">None (Top)</option>
+                    {managerOptions.map((m) => (
+                      <option key={m._id || m.id} value={m._id || m.id}>
+                        {personLabel(m)}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="te-field">
+                  <label>Joining date</label>
+                  <input
+                    type="date"
+                    value={joiningDate}
+                    onChange={(e) => setJoiningDate(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="te-checks">
+                <label className="te-check-row">
+                  <input
+                    type="checkbox"
+                    checked={sendWhatsAppInvite}
+                    onChange={(e) => setSendWhatsAppInvite(e.target.checked)}
+                  />
+                  <span>Send login invite on WhatsApp</span>
+                </label>
+                <label className="te-check-row">
+                  <input
+                    type="checkbox"
+                    checked={addDailyDigest}
+                    onChange={(e) => setAddDailyDigest(e.target.checked)}
+                  />
+                  <span>Add to daily 9:30 AM task digest</span>
+                </label>
+              </div>
+
+              <div className="te-form-actions">
+                <button type="submit" className="te-btn-primary" style={{ flex: 1, justifyContent: 'center' }} disabled={saving}>
+                  {saving ? 'Saving...' : editingUser ? 'Save changes' : 'Add employee'}
+                </button>
+                <button type="button" className="te-btn-cancel" onClick={resetForm}>
+                  Cancel
+                </button>
+              </div>
+
+              {editingUser && isAdmin && (
+                <button
+                  type="button"
+                  onClick={handleRemoveUser}
+                  style={{
+                    marginTop: 4,
+                    padding: '7px 10px',
+                    borderRadius: 8,
+                    border: '1px solid #fecaca',
+                    background: '#fef2f2',
+                    color: '#dc2626',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Offboard / Remove employee
+                </button>
+              )}
+            </form>
+          </div>
+
+          <div className="te-auto-card">
+            <h4>What happens automatically</h4>
+            <p>
+              <strong>On joining:</strong> login invite, access by role, added to the department board, task digest and escalation alerts (managers).
+            </p>
+            <p>
+              <strong>On leaving:</strong> login disabled, open tasks reassigned to the manager, files stay in client folders.
+            </p>
+          </div>
+        </aside>
+      </div>
     </div>
   )
 }

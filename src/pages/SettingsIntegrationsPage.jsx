@@ -104,6 +104,12 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
     setActiveSection('home');
   }, [pageMode]);
 
+  useEffect(() => {
+    if (pageMode !== 'settings') {
+      loadAll();
+    }
+  }, [pageMode]);
+
   if (pageMode === 'settings') {
     if (activeSection === 'approval-team') {
       return <BuildApprovalTeamPage collapsed={collapsed} onBack={() => setActiveSection('home')} />;
@@ -270,10 +276,6 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
       setLoading(false);
     }
   }
-
-  useEffect(() => {
-    loadAll();
-  }, []);
 
   async function handleSaveFcm(e) {
     e.preventDefault();

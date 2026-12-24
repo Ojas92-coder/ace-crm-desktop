@@ -1,21 +1,68 @@
-import React, { useEffect, useState } from 'react'
-import { PhoneCall, Plus, RefreshCw, CheckCircle2, Clock, X } from 'lucide-react'
+import React, { useEffect, useMemo, useState } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { PhoneCall } from 'lucide-react'
 import { authFetch } from '../utils/api'
-import '../components/dashboard.css'
+import './calls-followups.css'
+
+function formatTimeShort(dateStr) {
+  if (!dateStr) return 'Soon'
+  const d = new Date(dateStr)
+  if (Number.isNaN(d.getTime())) return 'Soon'
+  return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
+
+function formatRetryText(deal) {
+  if (deal.call_status === 'nurture') {
+    return 'In WhatsApp nurture · weekly call (week 1 of 3)'
+  }
+  if (!deal.next_retry_at) {
+    return 'Ready for instant first call'
+  }
+  const d = new Date(deal.next_retry_at)
+  if (Number.isNaN(d.getTime())) return 'Retry scheduled'
+  const diffMins = Math.round((d.getTime() - Date.now()) / 60000)
+  const timeStr = d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  if (diffMins > 0 && diffMins <= 180) {
+    const hrs = Math.ceil(diffMins / 60)
+    return `Next retry ${timeStr} · in ${hrs} hour${hrs > 1 ? 's' : ''}`
+  }
+  return `Next retry ${d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} ${timeStr}`
+}
 
 export default function CallsFollowups({ collapsed }) {
+  const navigate = useNavigate()
   const [followups, setFollowups] = useState([])
+  const [retryQueue, setRetryQueue] = useState([])
+  const [leads, setLeads] = useState([])
+  const [stats, setStats] = useState({
+    callsToday: 0,
+    connectedCount: 0,
+    notPickedCount: 0,
+    followupsToday: 0,
+    overdueCount: 0,
+  })
   const [loading, setLoading] = useState(true)
-  const [showModal, setShowModal] = useState(false)
-  const [form, setForm] = useState({ leadName: '', channel: 'Call', scheduledAt: '', notes: '' })
 
-  async function loadFollowups() {
+  const todayDefault = new Date().toISOString().slice(0, 10)
+  const [schedLeadId, setSchedLeadId] = useState('')
+  const [schedChannel, setSchedChannel] = useState('Call')
+  const [schedDate, setSchedDate] = useState(todayDefault)
+  const [schedTime, setSchedTime] = useState('15:30')
+  const [schedNotes, setSchedNotes] = useState('')
+  const [savingSched, setSavingSched] = useState(false)
+
+  async function loadData() {
     setLoading(true)
     try {
       const res = await authFetch('/api/sales/followups')
       if (res.ok) {
         const d = await res.json()
         setFollowups(Array.isArray(d.followups) ? d.followups : [])
+        setRetryQueue(Array.isArray(d.retryQueue) ? d.retryQueue : [])
+        const leadList = Array.isArray(d.leads) ? d.leads : []
+        setLeads(leadList)
+        if (!schedLeadId && leadList[0]?.id) setSchedLeadId(String(leadList[0].id))
+        if (d.stats) setStats(d.stats)
       }
     } finally {
       setLoading(false)
@@ -23,131 +70,433 @@ export default function CallsFollowups({ collapsed }) {
   }
 
   useEffect(() => {
-    loadFollowups()
+    loadData()
   }, [])
 
-  async function handleSchedule(e) {
-    e.preventDefault()
-    if (!form.leadName.trim() || !form.scheduledAt) return
-    const res = await authFetch('/api/sales/followups', {
+  async function handleCallOutcome(dealId, outcome) {
+    const res = await authFetch(`/api/sales/deals/${dealId}/call-outcome`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(form),
+      body: JSON.stringify({ outcome }),
     })
-    if (res.ok) {
-      setShowModal(false)
-      setForm({ leadName: '', channel: 'Call', scheduledAt: '', notes: '' })
-      loadFollowups()
+    if (res.ok) loadData()
+  }
+
+  async function handleReminderDone(id) {
+    const res = await authFetch(`/api/sales/followups/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status: 'done' }),
+    })
+    if (res.ok) loadData()
+  }
+
+  async function handleReminderSnooze(id) {
+    const res = await authFetch(`/api/sales/followups/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ snoozeMinutes: 60 }),
+    })
+    if (res.ok) loadData()
+  }
+
+  async function handleSetReminder(e) {
+    e.preventDefault()
+    if (!schedDate || !schedTime || savingSched) return
+    const selectedLead = leads.find((l) => String(l.id) === String(schedLeadId)) || leads[0]
+    const leadName = selectedLead?.name || 'Sales Lead'
+    setSavingSched(true)
+    try {
+      const res = await authFetch('/api/sales/followups', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          dealId: selectedLead?.id || null,
+          leadName,
+          channel: schedChannel,
+          scheduledAt: `${schedDate} ${schedTime}:00`,
+          notes: schedNotes.trim() || `${schedChannel} follow-up`,
+        }),
+      })
+      if (res.ok) {
+        setSchedNotes('')
+        await loadData()
+      }
+    } finally {
+      setSavingSched(false)
     }
   }
 
-  async function handleStatus(id, status) {
-    await authFetch(`/api/sales/followups/${id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+  const groupedReminders = useMemo(() => {
+    const now = Date.now()
+    const twoHoursMs = 2 * 60 * 60 * 1000
+    const pending = followups.filter((f) => f.status !== 'done')
+    const overdue = []
+    const dueNow = []
+    const upcoming = []
+
+    pending.forEach((f) => {
+      const t = new Date(f.scheduled_at).getTime()
+      if (t < now) overdue.push(f)
+      else if (t - now <= twoHoursMs) dueNow.push(f)
+      else upcoming.push(f)
     })
-    loadFollowups()
-  }
+
+    return { overdue, dueNow, upcoming, nextUp: pending[0] || null }
+  }, [followups])
+
+  const todayHeaderLabel = new Date().toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  })
 
   return (
-    <div className={`dash-page-wrapper ${collapsed ? 'collapsed-main' : ''}`} style={{ padding: '24px 28px' }}>
-      <header className="page-header-v2" style={{ marginBottom: 20 }}>
-        <div className="page-header-left">
-          <div className="page-title-row">
-            <h1>Calls &amp; Follow-ups</h1>
-            <span className="page-count-badge" style={{ background: 'rgba(79, 70, 229, 0.14)', color: 'var(--accent)' }}>
-              15-MIN REMINDERS
-            </span>
-          </div>
-          <p className="page-subtitle">Schedule Call, WhatsApp, or Meeting follow-ups and track missed callbacks</p>
+    <div className={`cf-page ${collapsed ? 'collapsed-main' : ''}`}>
+      {/* Header */}
+      <header className="cf-header">
+        <div>
+          <h1 className="cf-title">Calls &amp; follow-ups</h1>
+          <p className="cf-subtitle">
+            Not-picked calls are retried automatically and every follow-up gets a timed reminder
+          </p>
         </div>
-        <div className="page-header-actions" style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="btn-dash-action" onClick={loadFollowups}><RefreshCw size={14} /> <span>Refresh</span></button>
-          <button type="button" className="btn-primary" onClick={() => setShowModal(true)} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Plus size={15} /> <span>Schedule Follow-up</span>
+
+        <div className="cf-header-actions">
+          <button
+            type="button"
+            className="cf-btn-secondary"
+            onClick={() => navigate('/ace/sales-pipeline')}
+          >
+            Pipeline
+          </button>
+          <button
+            type="button"
+            className="cf-btn-primary"
+            onClick={() => navigate('/ace/proposals')}
+          >
+            Create proposal
           </button>
         </div>
       </header>
 
-      <div className="card" style={{ overflow: 'hidden' }}>
-        {loading ? (
-          <div style={{ padding: 48, textAlign: 'center', color: 'var(--muted)' }}>Loading follow-ups...</div>
-        ) : followups.length === 0 ? (
-          <div style={{ padding: 48, textAlign: 'center', color: 'var(--muted)' }}>
-            <PhoneCall size={28} style={{ marginBottom: 8, opacity: 0.5 }} />
-            <div>No follow-ups scheduled yet.</div>
+      {/* Not-picked Calls & Follow-ups Flow Banner */}
+      <section className="cf-flow-banner">
+        <div className="cf-flow-head">
+          <strong>Not-picked calls &amp; follow-ups</strong>
+          <span>No lead is lost to a missed call</span>
+        </div>
+        <div className="cf-flow-steps">
+          <span className="cf-flow-pill">Call not picked</span>
+          <span className="cf-flow-arrow">›</span>
+          <span className="cf-flow-pill">Retry after 2 hours + WhatsApp</span>
+          <span className="cf-flow-arrow">›</span>
+          <span className="cf-flow-pill">Retry next day 11 AM</span>
+          <span className="cf-flow-arrow">›</span>
+          <span className="cf-flow-pill">3 misses → WhatsApp nurture, weekly call</span>
+          <span className="cf-flow-arrow">›</span>
+          <span className="cf-flow-pill is-reminder">Every follow-up: reminder 15 min before</span>
+        </div>
+      </section>
+
+      {/* 5 KPI Summary Cards */}
+      <section className="cf-kpi-grid">
+        <div className="cf-kpi-card">
+          <span className="cf-kpi-label">Calls today</span>
+          <span className="cf-kpi-value">{stats.callsToday}</span>
+        </div>
+
+        <div className="cf-kpi-card is-green">
+          <span className="cf-kpi-label">Connected</span>
+          <span className="cf-kpi-value">{stats.connectedCount}</span>
+        </div>
+
+        <div className="cf-kpi-card is-yellow">
+          <span className="cf-kpi-label">Not picked — in retry</span>
+          <span className="cf-kpi-value">{stats.notPickedCount}</span>
+        </div>
+
+        <div className="cf-kpi-card">
+          <span className="cf-kpi-label">Follow-ups today</span>
+          <span className="cf-kpi-value">{stats.followupsToday}</span>
+        </div>
+
+        <div className="cf-kpi-card is-red">
+          <span className="cf-kpi-label">Overdue</span>
+          <span className="cf-kpi-value">{stats.overdueCount}</span>
+        </div>
+      </section>
+
+      {/* Main 2-Column Layout */}
+      <div className="cf-main-grid">
+        {/* Left Column: Not-picked queue */}
+        <div>
+          <div className="cf-section-head">
+            <h2>Not-picked queue</h2>
+            <span className="cf-head-hint">Sorted by next retry time</span>
           </div>
-        ) : (
-          <table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}>
-            <thead>
-              <tr style={{ borderBottom: '1px solid var(--border)', background: 'var(--bg-elevated)' }}>
-                <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>LEAD</th>
-                <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>CHANNEL</th>
-                <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>SCHEDULED</th>
-                <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>STATUS</th>
-                <th style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>ACTION</th>
-              </tr>
-            </thead>
-            <tbody>
-              {followups.map((f) => (
-                <tr key={f.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                  <td style={{ padding: '12px 16px' }}>
-                    <div style={{ fontWeight: 700, fontSize: 13 }}>{f.lead_name}</div>
-                    {f.notes && <div style={{ fontSize: 12, color: 'var(--muted)' }}>{f.notes}</div>}
-                  </td>
-                  <td style={{ padding: '12px 16px', fontSize: 13 }}>{f.channel}</td>
-                  <td style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>
-                    <Clock size={12} /> {new Date(f.scheduled_at).toLocaleString('en-IN')}
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    <span style={{ padding: '3px 9px', borderRadius: 999, fontSize: 11, fontWeight: 700, background: f.status === 'done' ? 'rgba(16,185,129,0.14)' : f.status === 'missed' ? 'rgba(239,68,68,0.14)' : 'rgba(245,158,11,0.14)', color: f.status === 'done' ? '#10b981' : f.status === 'missed' ? '#ef4444' : '#f59e0b', textTransform: 'uppercase' }}>
-                      {f.status}
-                    </span>
-                  </td>
-                  <td style={{ padding: '12px 16px' }}>
-                    {f.status !== 'done' && (
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button type="button" className="btn-dash-action" onClick={() => handleStatus(f.id, 'done')}>
-                          <CheckCircle2 size={13} /> Done
+
+          <div className="cf-attempt-pills">
+            <span className="cf-attempt-pill">Attempt 1 · instant call</span>
+            <span className="cf-attempt-pill">Attempt 2 · after 2 hours + WhatsApp</span>
+            <span className="cf-attempt-pill">Attempt 3 · next day, 11 AM</span>
+            <span className="cf-attempt-pill is-nurture">Then · WhatsApp nurture, weekly call for 3 weeks</span>
+          </div>
+
+          <div className="cf-queue-list">
+            {loading ? (
+              <div className="cf-queue-card" style={{ textAlign: 'center', color: '#6b7280', padding: 36 }}>
+                Loading call queue...
+              </div>
+            ) : retryQueue.length === 0 ? (
+              <div className="cf-queue-card" style={{ textAlign: 'center', color: '#6b7280', padding: 36 }}>
+                All active leads have been connected!
+              </div>
+            ) : (
+              retryQueue.map((deal) => {
+                const attempts = Number(deal.call_attempts || 0)
+                const displayAttempt = Math.min(3, Math.max(1, attempts || 1))
+                const isNurture = deal.call_status === 'nurture'
+
+                return (
+                  <div key={deal.id} className="cf-queue-card">
+                    <div className="cf-q-top">
+                      <div>
+                        <h3 className="cf-q-title">{deal.company_name || deal.lead_name}</h3>
+                        <p className="cf-q-sub">
+                          {deal.lead_name}
+                          {deal.phone ? ` · ${deal.phone}` : ''}
+                          {deal.service_interest ? ` · ${deal.service_interest}` : ''}
+                          {deal.source ? ` · ${deal.source}` : ''}
+                        </p>
+                      </div>
+                      <span className={`cf-attempt-badge ${isNurture ? 'is-nurture' : ''}`}>
+                        {isNurture ? 'Nurture' : `Attempt ${displayAttempt} of 3`}
+                      </span>
+                    </div>
+
+                    <div className="cf-progress-bars">
+                      <span className={`cf-seg ${displayAttempt >= 1 ? 'filled' : ''}`} />
+                      <span className={`cf-seg ${displayAttempt >= 2 || isNurture ? 'filled' : ''}`} />
+                      <span className={`cf-seg ${displayAttempt >= 3 || isNurture ? 'filled' : ''}`} />
+                    </div>
+
+                    <div className="cf-q-next">{formatRetryText(deal)}</div>
+
+                    {!isNurture && (
+                      <div className="cf-q-actions">
+                        {deal.phone ? (
+                          <a
+                            href={`tel:${deal.phone}`}
+                            className="cf-btn-call"
+                            style={{ textDecoration: 'none' }}
+                          >
+                            <PhoneCall size={14} />
+                            <span>Call now</span>
+                          </a>
+                        ) : (
+                          <button
+                            type="button"
+                            className="cf-btn-call"
+                            onClick={() => handleCallOutcome(deal.id, 'picked')}
+                          >
+                            <PhoneCall size={14} />
+                            <span>Call now</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="cf-btn-picked"
+                          onClick={() => handleCallOutcome(deal.id, 'picked')}
+                        >
+                          Picked
+                        </button>
+                        <button
+                          type="button"
+                          className="cf-btn-notpicked"
+                          onClick={() => handleCallOutcome(deal.id, 'not_picked')}
+                        >
+                          Not picked
                         </button>
                       </div>
                     )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-
-      {showModal && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: 16 }}>
-          <div className="card" style={{ width: '100%', maxWidth: 440, padding: 24 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 700 }}>Schedule Follow-up</h3>
-              <button type="button" onClick={() => setShowModal(false)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)' }}><X size={18} /></button>
-            </div>
-            <form onSubmit={handleSchedule} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <input type="text" required placeholder="Lead Name *" value={form.leadName} onChange={(e) => setForm((f) => ({ ...f, leadName: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }} />
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <select value={form.channel} onChange={(e) => setForm((f) => ({ ...f, channel: e.target.value }))} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }}>
-                  <option value="Call">Call</option>
-                  <option value="WhatsApp">WhatsApp</option>
-                  <option value="Meeting">Meeting</option>
-                  <option value="Email">Email</option>
-                </select>
-                <input type="datetime-local" required value={form.scheduledAt} onChange={(e) => setForm((f) => ({ ...f, scheduledAt: e.target.value }))} style={{ padding: '8px 10px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }} />
-              </div>
-              <textarea rows={3} placeholder="Call agenda / notes..." value={form.notes} onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))} style={{ padding: '9px 11px', borderRadius: 8, border: '1px solid var(--border)', background: 'var(--bg-elevated)', color: 'var(--text)' }} />
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-                <button type="button" className="btn-dash-action" onClick={() => setShowModal(false)}>Cancel</button>
-                <button type="submit" className="btn-primary">Schedule</button>
-              </div>
-            </form>
+                  </div>
+                )
+              })
+            )}
           </div>
         </div>
-      )}
+
+        {/* Right Column: Follow-up reminders + Schedule a follow-up + Ace OS reminder */}
+        <div className="cf-right-col">
+          <section className="cf-panel">
+            <div className="cf-section-head" style={{ marginBottom: 4 }}>
+              <h2>Follow-up reminders</h2>
+              <span className="cf-head-hint">{todayHeaderLabel}</span>
+            </div>
+
+            {groupedReminders.overdue.length > 0 && (
+              <div className="cf-rem-group">
+                <div className="cf-rem-group-label is-overdue">OVERDUE</div>
+                <div className="cf-rem-list">
+                  {groupedReminders.overdue.map((f) => (
+                    <div key={f.id} className="cf-rem-card is-overdue">
+                      <div className="cf-rem-left">
+                        <span className="cf-rem-time">{formatTimeShort(f.scheduled_at)}</span>
+                        <div>
+                          <div className="cf-rem-lead">{f.lead_name}</div>
+                          <div className="cf-rem-desc">{f.channel} · {f.notes || 'Follow-up'}</div>
+                        </div>
+                      </div>
+                      <div className="cf-rem-btns">
+                        <button type="button" className="cf-btn-done-sm" onClick={() => handleReminderDone(f.id)}>
+                          Done
+                        </button>
+                        <button type="button" className="cf-btn-snooze-sm" onClick={() => handleReminderSnooze(f.id)}>
+                          +1 hour
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {groupedReminders.dueNow.length > 0 && (
+              <div className="cf-rem-group">
+                <div className="cf-rem-group-label is-duenow">DUE NOW</div>
+                <div className="cf-rem-list">
+                  {groupedReminders.dueNow.map((f) => (
+                    <div key={f.id} className="cf-rem-card is-duenow">
+                      <div className="cf-rem-left">
+                        <span className="cf-rem-time">{formatTimeShort(f.scheduled_at)}</span>
+                        <div>
+                          <div className="cf-rem-lead">{f.lead_name}</div>
+                          <div className="cf-rem-desc">{f.channel} · {f.notes || 'Follow-up'}</div>
+                        </div>
+                      </div>
+                      <div className="cf-rem-btns">
+                        <button type="button" className="cf-btn-done-sm" onClick={() => handleReminderDone(f.id)}>
+                          Done
+                        </button>
+                        <button type="button" className="cf-btn-snooze-sm" onClick={() => handleReminderSnooze(f.id)}>
+                          +1 hour
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {groupedReminders.upcoming.length > 0 && (
+              <div className="cf-rem-group">
+                <div className="cf-rem-group-label is-upcoming">UPCOMING</div>
+                <div className="cf-rem-list">
+                  {groupedReminders.upcoming.map((f) => (
+                    <div key={f.id} className="cf-rem-card is-upcoming">
+                      <div className="cf-rem-left">
+                        <span className="cf-rem-time">{formatTimeShort(f.scheduled_at)}</span>
+                        <div>
+                          <div className="cf-rem-lead">{f.lead_name}</div>
+                          <div className="cf-rem-desc">{f.channel} · {f.notes || 'Follow-up'}</div>
+                        </div>
+                      </div>
+                      <div className="cf-rem-btns">
+                        <button type="button" className="cf-btn-done-sm" onClick={() => handleReminderDone(f.id)}>
+                          Done
+                        </button>
+                        <button type="button" className="cf-btn-snooze-sm" onClick={() => handleReminderSnooze(f.id)}>
+                          +1 hour
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {!loading &&
+              groupedReminders.overdue.length === 0 &&
+              groupedReminders.dueNow.length === 0 &&
+              groupedReminders.upcoming.length === 0 && (
+                <div style={{ padding: '18px 0 6px', fontSize: 13, color: '#6b7280' }}>
+                  No pending follow-up reminders.
+                </div>
+              )}
+          </section>
+
+          <section className="cf-panel">
+            <div className="cf-section-head" style={{ marginBottom: 4 }}>
+              <h2>Schedule a follow-up</h2>
+            </div>
+
+            <form className="cf-sched-form" onSubmit={handleSetReminder}>
+              <div className="cf-sched-grid">
+                <div className="cf-field">
+                  <label>Lead</label>
+                  <select value={schedLeadId} onChange={(e) => setSchedLeadId(e.target.value)}>
+                    {leads.length === 0 && <option value="">No leads yet</option>}
+                    {leads.map((l) => (
+                      <option key={l.id} value={l.id}>{l.name}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="cf-field">
+                  <label>Channel</label>
+                  <select value={schedChannel} onChange={(e) => setSchedChannel(e.target.value)}>
+                    <option value="Call">Call</option>
+                    <option value="WhatsApp">WhatsApp</option>
+                    <option value="Meeting">Meeting</option>
+                    <option value="Email">Email</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="cf-sched-grid">
+                <div className="cf-field">
+                  <label>Date</label>
+                  <input type="date" value={schedDate} onChange={(e) => setSchedDate(e.target.value)} required />
+                </div>
+
+                <div className="cf-field">
+                  <label>Time</label>
+                  <input type="time" value={schedTime} onChange={(e) => setSchedTime(e.target.value)} required />
+                </div>
+              </div>
+
+              <div className="cf-field">
+                <input
+                  type="text"
+                  placeholder="Purpose — e.g. confirm budget and start date"
+                  value={schedNotes}
+                  onChange={(e) => setSchedNotes(e.target.value)}
+                />
+              </div>
+
+              <p className="cf-sched-hint">
+                Reminder 15 minutes before, in Ace OS and on WhatsApp. Missed follow-ups alert the sales manager after 1 hour.
+              </p>
+
+              <button type="submit" className="cf-btn-submit" disabled={savingSched}>
+                {savingSched ? 'Setting reminder...' : 'Set reminder'}
+              </button>
+            </form>
+          </section>
+
+          {groupedReminders.nextUp && (
+            <div className="cf-ace-reminder">
+              <strong>Ace OS reminder</strong>
+              <span>
+                {groupedReminders.nextUp.channel} {groupedReminders.nextUp.lead_name} at{' '}
+                {formatTimeShort(groupedReminders.nextUp.scheduled_at)}
+                {groupedReminders.nextUp.notes ? ` — ${groupedReminders.nextUp.notes}` : ''}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   )
 }

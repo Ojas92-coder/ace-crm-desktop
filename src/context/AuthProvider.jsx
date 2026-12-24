@@ -13,12 +13,54 @@ export function AuthProvider({ children }){
     return ()=> window.removeEventListener('storage', onStorage)
   },[])
 
+  useEffect(()=>{
+    if (!user) return
+    const roleLower = String(user.role || '').toLowerCase()
+    const roles = Array.isArray(user.roles) ? user.roles.map((r) => String(r).toLowerCase()) : [roleLower]
+    if (roles.includes('client')) return
+
+    const now = new Date()
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+    const uid = user.id || user._id || 'me'
+    const cacheKey = `ace_auto_checkin_${uid}_${todayKey}`
+    if (localStorage.getItem(cacheKey)) return
+
+    api.authFetch('/api/hr/auto-check-in', { method: 'POST' })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.marked || d?.reason === 'already_marked_today') {
+          localStorage.setItem(cacheKey, '1')
+        }
+      })
+      .catch(() => {})
+  }, [user])
+
   async function login(token, refresh, user){
     auth.setAuth({ token, refresh, user })
     setUser(auth.getUser())
   }
 
   async function logout(){
+    try{
+      const current = auth.getUser()
+      const roleLower = String(current?.role || '').toLowerCase()
+      const roles = Array.isArray(current?.roles) ? current.roles.map((r) => String(r).toLowerCase()) : [roleLower]
+      if (current && !roles.includes('client')) {
+        const now = new Date()
+        let payload = {}
+        if (now.getHours() >= 19) {
+          const workedOt = window.confirm(
+            "It's past 7:00 PM. Did you work Overtime (OT) today?\n\nOK = Mark Overtime (OT)\nCancel = Forgot to logout (set Out time to 7:00 PM)"
+          )
+          payload = { isOvertime: workedOt, forgotLogout: !workedOt }
+        }
+        await api.authFetch('/api/hr/check-out', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload),
+        }).catch(() => {})
+      }
+    }catch(e){}
     const r = auth.getAuth()?.refresh
     try{ await api.logout(r) }catch(e){}
     auth.clearAuth()
