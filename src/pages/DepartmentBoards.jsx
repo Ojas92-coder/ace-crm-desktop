@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, GripVertical, AlertTriangle } from 'lucide-react';
+import { Plus, AlertTriangle } from 'lucide-react';
 import { authFetch } from '../utils/api';
 import auth from '../utils/auth';
 import TaskCreate from '../components/TaskCreate';
@@ -76,8 +76,6 @@ export default function DepartmentBoards({ collapsed }) {
   });
   const [approvalRoutes, setApprovalRoutes] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [dragTaskId, setDragTaskId] = useState(null);
-  const [dragOverCol, setDragOverCol] = useState(null);
   const [busyId, setBusyId] = useState(null);
   const [showCreate, setShowCreate] = useState(false);
 
@@ -282,8 +280,6 @@ export default function DepartmentBoards({ collapsed }) {
       alert(err.message || 'Failed to move task');
     } finally {
       setBusyId(null);
-      setDragTaskId(null);
-      setDragOverCol(null);
     }
   }
 
@@ -293,7 +289,7 @@ export default function DepartmentBoards({ collapsed }) {
         <div>
           <h1>Department boards</h1>
           <p className="db-subtitle">
-            Drag cards between stages. Only the department manager can mark work as Done.
+            Read-only overview of tasks across all department stages and approval progress.
           </p>
         </div>
 
@@ -314,10 +310,20 @@ export default function DepartmentBoards({ collapsed }) {
               {loggedInRole}
             </span>
           </div>
-          <button type="button" className="db-btn-add" onClick={() => setShowCreate(true)}>
-            <Plus size={14} />
-            <span>Task</span>
-          </button>
+          <span
+            style={{
+              fontSize: 11,
+              fontWeight: 750,
+              padding: '6px 12px',
+              borderRadius: 8,
+              background: 'var(--card)',
+              border: '1px solid var(--border)',
+              color: 'var(--muted)',
+              letterSpacing: '0.04em',
+            }}
+          >
+            READ-ONLY VIEW
+          </span>
         </div>
       </header>
 
@@ -357,12 +363,9 @@ export default function DepartmentBoards({ collapsed }) {
       {/* Rules Banner */}
       <div className="dept-rules-banner">
         <div>
-          <strong>Rules:</strong> Employees can move cards through <em>To do</em>, <em>In progress</em> and <em>In review</em>. Only{' '}
-          <strong>{selectedDeptObj ? getDeptManagerLabel(selectedDeptObj.name) : 'Anuj'}</strong>{' '}
-          ({selectedDeptObj ? `${selectedDeptObj.name} manager` : 'Department manager'}) can move cards to <em>Done</em> or <em>Changes needed</em>.{' '}
+          <strong>Board View (Read-Only):</strong> Track tasks across <em>To do</em>, <em>In progress</em>, <em>In review</em>, <em>Changes needed</em>, and <em>Done</em>.{' '}
           <span style={{ color: '#dc2626', fontWeight: 650 }}>Escalation cards always stay at the top.</span>
         </div>
-        <span className="dept-rules-tip">Tip: drag a card and drop it into another column</span>
       </div>
 
       {/* 5-Column Kanban Board */}
@@ -376,25 +379,7 @@ export default function DepartmentBoards({ collapsed }) {
           {COLUMNS.map((col) => {
             const cards = filteredColumns[col.key] || [];
             return (
-              <div
-                key={col.key}
-                className={`kanban-col ${dragOverCol === col.key ? 'drag-over' : ''}`}
-                onDragOver={(e) => {
-                  e.preventDefault();
-                  if (dragOverCol !== col.key) setDragOverCol(col.key);
-                }}
-                onDragLeave={() => {
-                  if (dragOverCol === col.key) setDragOverCol(null);
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  setDragOverCol(null);
-                  const dropped = allTasks.find((t) => String(t._id || t.id) === String(dragTaskId));
-                  if (dropped && dropped.board_column !== col.key) {
-                    moveTaskToColumn(dropped, col.key);
-                  }
-                }}
-              >
+              <div key={col.key} className="kanban-col">
                 <div className="kanban-col-head">
                   <span className="kanban-col-title">
                     <span className="kanban-dot" style={{ background: col.dot }} />
@@ -419,20 +404,11 @@ export default function DepartmentBoards({ collapsed }) {
                     return (
                       <div
                         key={tid}
-                        draggable={canDragOrAct && !isBusy}
-                        onDragStart={() => {
-                          if (canDragOrAct) setDragTaskId(tid);
-                        }}
                         className={`kanban-card ${task.is_escalation ? 'is-escalation' : ''}`}
-                        style={!canDragOrAct ? { cursor: 'default' } : undefined}
+                        style={{ cursor: 'default' }}
                       >
                         <div className="kanban-card-top">
                           <span>{clientName}</span>
-                          {canDragOrAct ? (
-                            <GripVertical size={13} style={{ opacity: 0.5 }} />
-                          ) : (
-                            <span style={{ fontSize: 10, fontWeight: 700, color: 'var(--muted)' }}>READ-ONLY</span>
-                          )}
                         </div>
 
                         {task.is_escalation ? (
@@ -468,42 +444,23 @@ export default function DepartmentBoards({ collapsed }) {
 
                         {col.key === 'in_review' && (() => {
                           const prog = getInReviewProgress(task.approval_stage);
+                          const isComplete = prog.done === 3;
                           return (
-                            <div
-                              style={{
-                                margin: '6px 0 8px',
-                                padding: '7px 9px',
-                                borderRadius: 8,
-                                background: 'var(--bg-subtle, #f8fafc)',
-                                border: '1px solid var(--border, #e5e7eb)',
-                              }}
-                            >
-                              <div
-                                style={{
-                                  display: 'flex',
-                                  justifyContent: 'space-between',
-                                  fontSize: 11,
-                                  fontWeight: 700,
-                                  color: prog.done === 3 ? '#15803d' : '#b45309',
-                                  marginBottom: 5,
-                                }}
-                              >
+                            <div className={`db-approval-box ${isComplete ? 'is-complete' : 'is-pending'}`}>
+                              <div className="db-approval-head">
                                 <span>{prog.label}</span>
                               </div>
-                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                              <div className="db-approval-steps">
                                 {[0, 1, 2].map((idx) => (
                                   <div
                                     key={idx}
-                                    style={{
-                                      height: 4,
-                                      borderRadius: 999,
-                                      background:
-                                        idx < prog.done
-                                          ? '#16a34a'
-                                          : idx === prog.done
-                                          ? '#f59e0b'
-                                          : '#e2e8f0',
-                                    }}
+                                    className={`db-approval-step ${
+                                      idx < prog.done
+                                        ? 'is-done'
+                                        : idx === prog.done
+                                        ? 'is-current'
+                                        : 'is-upcoming'
+                                    }`}
                                   />
                                 ))}
                               </div>
@@ -511,76 +468,16 @@ export default function DepartmentBoards({ collapsed }) {
                           );
                         })()}
 
-                        {!canDragOrAct ? (
-                          <span className="kanban-waiting-note">Read-only · No approval access</span>
-                        ) : (
-                          <>
-                            {col.key === 'todo' && (
-                              <button
-                                type="button"
-                                className="kanban-card-btn"
-                                disabled={isBusy}
-                                onClick={() => moveTaskToColumn(task, 'in_progress')}
-                              >
-                                Start →
-                              </button>
-                            )}
+                        {col.key === 'changes_needed' && latestReject?.reason && (
+                          <span className="kanban-waiting-note" style={{ color: '#dc2626' }}>
+                            Changes: {latestReject.reason}
+                          </span>
+                        )}
 
-                            {col.key === 'in_progress' && (
-                              <button
-                                type="button"
-                                className="kanban-card-btn"
-                                disabled={isBusy}
-                                onClick={() => moveTaskToColumn(task, 'in_review')}
-                              >
-                                Send for review →
-                              </button>
-                            )}
-
-                            {col.key === 'in_review' && (
-                              canApproveCurrentStage(task) ? (
-                                <div style={{ display: 'flex', gap: 6 }}>
-                                  <button
-                                    type="button"
-                                    className="kanban-card-btn approve"
-                                    disabled={isBusy}
-                                    onClick={() => moveTaskToColumn(task, 'done')}
-                                  >
-                                    Approve ✓
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="kanban-card-btn reject"
-                                    disabled={isBusy}
-                                    onClick={() => moveTaskToColumn(task, 'changes_needed')}
-                                  >
-                                    Changes
-                                  </button>
-                                </div>
-                              ) : (
-                                <span className="kanban-waiting-note">
-                                  Waiting: {getInReviewProgress(task.approval_stage).label}
-                                </span>
-                              )
-                            )}
-
-                            {col.key === 'changes_needed' && (
-                              <button
-                                type="button"
-                                className="kanban-card-btn"
-                                disabled={isBusy}
-                                onClick={() => moveTaskToColumn(task, 'in_progress')}
-                              >
-                                Restart work →
-                              </button>
-                            )}
-
-                            {col.key === 'done' && (
-                              <span className="kanban-approved-note">
-                                {task.approved_by_name ? `Approved by ${task.approved_by_name}` : 'Approved & Done ✓'}
-                              </span>
-                            )}
-                          </>
+                        {col.key === 'done' && (
+                          <span className="kanban-approved-note">
+                            {task.approved_by_name ? `Approved by ${task.approved_by_name}` : 'Approved & Done ✓'}
+                          </span>
                         )}
                       </div>
                     );

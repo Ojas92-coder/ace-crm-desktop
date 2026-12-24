@@ -164,7 +164,7 @@
   display: grid;
   grid-template-columns: repeat(5, minmax(230px, 1fr));
   gap: 14px;
-  align-items: start;
+  align-items: stretch;
   overflow-x: auto;
   padding-bottom: 12px;
 }
@@ -174,7 +174,9 @@
   border: 1px solid var(--border);
   border-radius: 14px;
   padding: 12px;
-  min-height: 460px;
+  min-height: calc(100vh - 245px);
+  height: 100%;
+  box-sizing: border-box;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -364,4 +366,85 @@
   background: var(--danger-bg);
   border-color: transparent;
   color: var(--danger-text);
+}
+
+/* 3-Step Approval Progress Box (High-Contrast Light & Dark) */
+.db-approval-box {
+  margin: 4px 0 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.db-approval-box.is-pending {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+}
+
+.db-approval-box.is-complete {
+  background: #ecfdf5;
+  border: 1px solid #6ee7b7;
+}
+
+.db-approval-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  font-weight: 750;
+}
+
+.db-approval-box.is-pending .db-approval-head {
+  color: #92400e;
+}
+
+.db-approval-box.is-complete .db-approval-head {
+  color: #166534;
+}
+
+.db-approval-steps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+
+.db-approval-step {
+  height: 6px;
+  border-radius: 999px;
+}
+
+.db-approval-step.is-done {
+  background: #16a34a;
+}
+
+.db-approval-step.is-current {
+  background: #f59e0b;
+}
+
+.db-approval-step.is-upcoming {
+  background: #cbd5e1;
+}
+
+.dark .db-approval-box.is-pending {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.35);
+}
+
+.dark .db-approval-box.is-complete {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.dark .db-approval-box.is-pending .db-approval-head {
+  color: #fcd34d;
+}
+
+.dark .db-approval-box.is-complete .db-approval-head {
+  color: #6ee7b7;
+}
+
+.dark .db-approval-step.is-upcoming {
+  background: rgba(148, 163, 184, 0.28);
 }

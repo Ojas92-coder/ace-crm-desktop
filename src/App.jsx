@@ -36,6 +36,7 @@ import DepartmentBoards from './pages/DepartmentBoards'
 import ClaudeCopilotDrawer from './components/ClaudeCopilotDrawer'
 import NotificationPoller from './components/NotificationPoller'
 import Campaigns from './pages/Campaigns'
+import ContentCalendarPage from './pages/ContentCalendarPage'
 import TaskBuilder from './pages/TaskBuilder'
 import Analytics from './pages/Analytics'
 import Meetings from './pages/Meetings'
@@ -94,6 +95,7 @@ export default function App(){
           <Route path="/clients-connections" element={<RequireAuth roles={["superadmin","founder","admin","operations","hr","tech_head"]}><ClientsConnections collapsed={collapsed} /></RequireAuth>} />
           <Route path="/clients/:id" element={<RequireAuth><ClientDashboard collapsed={collapsed} /></RequireAuth>} />
           <Route path="/campaigns" element={<RequireAuth><Campaigns collapsed={collapsed} /></RequireAuth>} />
+          <Route path="/ace/content-calendar" element={<RequireAuth><ContentCalendarPage collapsed={collapsed} /></RequireAuth>} />
           <Route path="/approvals" element={<RequireAuth><Approvals collapsed={collapsed} /></RequireAuth>} />
           <Route path="/worklogs" element={<RequireAuth><TaskBuilder collapsed={collapsed} /></RequireAuth>} />
           <Route path="/analytics" element={<RequireAuth><Analytics collapsed={collapsed} /></RequireAuth>} />

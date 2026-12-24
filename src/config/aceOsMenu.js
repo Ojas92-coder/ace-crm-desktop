@@ -54,7 +54,8 @@ export const ACE_OS_SECTIONS = [
         description: 'Daily manager-approved output summary with date filter for past records.',
         highlights: ['Today completed tasks', 'Date filter & history', 'Contributor breakdown'],
       },
-      { path: '/campaigns', label: 'Content calendar', icon: 'calendar', implemented: true },
+      { path: '/campaigns', label: 'Client reports', icon: 'calendar', implemented: true },
+      { path: '/ace/content-calendar', label: 'Content calendar', icon: 'calendar', implemented: true },
       { path: '/meetings', label: 'Strategy meetings', icon: 'video', implemented: true },
     ],
   },
@@ -173,7 +174,7 @@ export const ACE_OS_SECTIONS = [
       {
         path: '/ace/integrations',
         label: 'Integrations',
-        icon: 'sparkles',
+        icon: 'plug',
         roles: ['superadmin', 'founder', 'admin', 'hr', 'tech_head'],
         implemented: true,
       },

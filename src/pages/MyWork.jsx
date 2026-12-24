@@ -552,14 +552,14 @@ export default function MyWork({ collapsed }) {
         <div className="mw-calendar-left">
           <Calendar size={16} />
           <span>
-            <strong>Content calendar</strong>{' '}
+            <strong>Client reports</strong>{' '}
             {cc && cc.total > 0 ? (
               <>
                 {cc.total} items assigned to you in {ccMonth} · {cc.notDone} not done
                 {cc.nextItem ? ` (${ccNextDate} · ${cc.nextItem.title})` : ''}
               </>
             ) : (
-              <>No content calendar items scheduled for {ccMonth} yet</>
+              <>No client report items scheduled for {ccMonth} yet</>
             )}
           </span>
         </div>

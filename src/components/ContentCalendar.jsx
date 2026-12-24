@@ -82,7 +82,7 @@ export default function ContentCalendar({ clientId, clientName }){
   return (
     <div className="content-calendar-container">
       <div className="calendar-header">
-        <h3>Content Calendar - {clientName}</h3>
+        <h3>Client Reports - {clientName}</h3>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button className="btn-primary" onClick={() => setShowForm(true)}>+ Add Content</button>
           <button className="btn-secondary" onClick={generateShareLink} disabled={!clientId}>Share</button>

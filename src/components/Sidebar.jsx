@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import {
   LayoutDashboard,
@@ -31,7 +32,8 @@ import {
   Clock,
   UserPlus,
   Settings,
-  Link2
+  Link2,
+  Plug,
 } from 'lucide-react'
 import './sidebar.css'
 import api from '../utils/api'
@@ -41,6 +43,7 @@ import { ACE_OS_TOP_AI, ACE_OS_SECTIONS } from '../config/aceOsMenu'
 
 const ICON_MAP = {
   sparkles: Sparkles,
+  plug: Plug,
   dashboard: LayoutDashboard,
   usercheck: UserCheck,
   messages: MessageSquare,
@@ -284,6 +287,23 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
 
   const avatarRaw = user?.avatar || user?.avatar_url || user?.profile_image || user?.picture || ''
   const avatarUrl = avatarRaw ? api.resolveUrl(avatarRaw) : ''
+  const [hoverTip, setHoverTip] = useState(null)
+
+  useEffect(() => {
+    if (!collapsed) setHoverTip(null)
+  }, [collapsed])
+
+  const showTip = (e, label) => {
+    if (!collapsed || !label) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    setHoverTip({
+      label,
+      top: rect.top + rect.height / 2,
+      left: rect.right + 12,
+    })
+  }
+
+  const hideTip = () => setHoverTip(null)
 
   return (
     <aside
@@ -291,19 +311,20 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
       onMouseEnter={() => onHoverExpand && onHoverExpand()}
       onMouseLeave={() => onHoverCollapse && onHoverCollapse()}
     >
-      <div className="brand" title="Ace OS // Ace Marketing Solutions">
+      <div className="brand">
         <Zap size={20} strokeWidth={2.6} className="brand-icon-zap" />
         <span className="brand-text">Ace OS</span>
       </div>
 
-      <nav className="menu">
+      <nav className="menu" onScroll={hideTip}>
         {isClientUser ? (
           <>
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
               className="nav-claude"
-              title="Ask Ace AI Assistant"
+              onMouseEnter={(e) => showTip(e, 'Ask Ace AI')}
+              onMouseLeave={hideTip}
               style={{ marginBottom: 10 }}
             >
               <div className="claude-icon-wrap">
@@ -333,7 +354,8 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
                   key={item.path}
                   to={item.path}
                   className={() => (active ? 'active' : '')}
-                  title={item.label}
+                  onMouseEnter={(e) => showTip(e, item.label)}
+                  onMouseLeave={hideTip}
                 >
                   <Icon size={18} strokeWidth={2.2} className="menu-icon" />
                   <span className="label">{item.label}</span>
@@ -369,7 +391,8 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
               className="nav-claude"
-              title="Ask Ace AI Copilot (Ctrl+K)"
+              onMouseEnter={(e) => showTip(e, ACE_OS_TOP_AI.label)}
+              onMouseLeave={hideTip}
             >
               <div className="claude-icon-wrap">
                 <Sparkles size={15} strokeWidth={2.4} className="menu-icon claude-sparkle" />
@@ -392,7 +415,8 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
                         to={item.path}
                         end={item.path === '/'}
                         className={({ isActive }) => (isActive ? 'active' : '')}
-                        title={item.label}
+                        onMouseEnter={(e) => showTip(e, item.label)}
+                        onMouseLeave={hideTip}
                         style={{ position: 'relative' }}
                       >
                         <Icon size={18} strokeWidth={2.2} className="menu-icon" />
@@ -437,9 +461,17 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
         className="collapse-btn"
         onClick={onToggle}
         aria-label="Toggle sidebar"
-        title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+        onMouseEnter={(e) => showTip(e, 'Expand sidebar')}
+        onMouseLeave={hideTip}
       >
-        {collapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
+        {collapsed ? (
+          <ChevronRight size={16} />
+        ) : (
+          <>
+            <ChevronLeft size={15} />
+            <span>Collapse</span>
+          </>
+        )}
       </button>
 
       <div className="sidebar-footer">
@@ -469,7 +501,8 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
                 navigate('/login')
               }}
               className="btn-logout"
-              title="Sign Out"
+              onMouseEnter={(e) => showTip(e, 'Sign Out')}
+              onMouseLeave={hideTip}
               aria-label="Sign Out"
             >
               <LogOut size={16} strokeWidth={2} />
@@ -477,6 +510,19 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
           </div>
         </div>
       </div>
+
+      {collapsed &&
+        hoverTip &&
+        createPortal(
+          <div
+            className="sidebar-floating-tooltip"
+            style={{ top: hoverTip.top, left: hoverTip.left }}
+            role="tooltip"
+          >
+            {hoverTip.label}
+          </div>,
+          document.body
+        )}
     </aside>
   )
 }

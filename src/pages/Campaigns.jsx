@@ -366,7 +366,7 @@ export default function Campaigns({ collapsed }) {
   return (
     <div className={`cc-sheet-page ${collapsed ? 'collapsed-main' : ''}`}>
       <header className="cc-header">
-        <h1>Content calendar</h1>
+        <h1>Client reports</h1>
         <p className="cc-subtitle">
           Planned by the Social media team · produced by the Video and Graphics teams · works like an Excel sheet
         </p>
@@ -511,8 +511,7 @@ export default function Campaigns({ collapsed }) {
               ) : items.length === 0 && !addingRow ? (
                 <tr>
                   <td colSpan={9} style={{ textAlign: 'center', padding: 32, color: 'var(--muted)' }}>
-                    No rows in {activeSheetObj.label} yet. Click <strong>+ Add row</strong> below or{' '}
-                    <strong>Import .xlsx</strong>.
+                    No rows in {activeSheetObj.label} yet. Click <strong>Import .xlsx</strong> or assign tasks to populate this report.
                   </td>
                 </tr>
               ) : (
@@ -866,29 +865,6 @@ export default function Campaigns({ collapsed }) {
               )}
             </tbody>
           </table>
-        </div>
-
-        {/* Bottom Excel Sheet Tabs */}
-        <div className="cc-sheet-tabs">
-          {sheets.map((s) => (
-            <button
-              key={s.key}
-              type="button"
-              className={`cc-sheet-tab ${activeMonthKey === s.key ? 'is-active' : ''}`}
-              onClick={() => setActiveMonthKey(s.key)}
-            >
-              {s.label}
-            </button>
-          ))}
-          <button
-            type="button"
-            className="cc-add-row-btn"
-            onClick={() => setAddingRow(true)}
-            title="Add new row to this sheet"
-          >
-            <Plus size={14} />
-            <span>Add row</span>
-          </button>
         </div>
       </div>
     </div>
