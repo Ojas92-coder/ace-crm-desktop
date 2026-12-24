@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Play, Download, Maximize2, X, FileText, GripHorizontal, Minus } from 'lucide-react'
+import { Play, Download, Maximize2, X, FileText, GripHorizontal, Minus, Eye, Volume2 } from 'lucide-react'
 import { resolveUrl } from '../utils/api'
 import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
 
@@ -47,14 +47,35 @@ export function getAttachmentUrls(att) {
   const driveId = extractDriveFileId(att)
   const name = att?.originalName || att?.filename || att?.name || 'Attachment'
   const mime = String(att?.mimetype || att?.mimeType || '').toLowerCase()
-  const isImage = mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg)(\?|$)/i.test(name)
+  const isImage =
+    mime.startsWith('image/') ||
+    /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|heic|tiff?|jfif)(\?|$)/i.test(name) ||
+    /\.(png|jpe?g|gif|webp|svg|bmp|ico|avif|heic|tiff?|jfif)(\?|$)/i.test(rawUrl)
+  const isPdf = mime === 'application/pdf' || /\.pdf(\?|$)/i.test(name) || /\.pdf(\?|$)/i.test(rawUrl)
+  const isAudio =
+    !isImage &&
+    !isPdf &&
+    (mime.startsWith('audio/') || /\.(mp3|wav|m4a|ogg|aac|flac|opus)(\?|$)/i.test(name))
+  const isTextCode =
+    !isImage &&
+    !isPdf &&
+    !isAudio &&
+    (mime.startsWith('text/') ||
+      mime === 'application/json' ||
+      /\.(txt|csv|json|md|log|xml)(\?|$)/i.test(name))
+  const hasKnownNonVideoExt = /\.(pdf|docx?|xlsx?|pptx?|csv|txt|json|zip|rar|7z|psd|ai|fig|sketch|eps|mp3|wav|m4a|ogg|aac|flac)(\?|$)/i.test(
+    name
+  )
   const isVideo =
     !isImage &&
+    !isPdf &&
+    !isAudio &&
+    !isTextCode &&
     (mime.startsWith('video/') ||
       mime === 'link/drive' ||
       att?.type === 'drive_link' ||
-      Boolean(driveId) ||
-      /\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(name))
+      /\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(name) ||
+      (Boolean(driveId) && !hasKnownNonVideoExt))
 
   const originalStreamUrl = driveId ? buildAuthenticatedDriveStreamUrl(driveId, name) : fullUrl
   const adaptivePreviewUrl = driveId ? `https://drive.google.com/file/d/${driveId}/preview` : fullUrl
@@ -64,6 +85,9 @@ export function getAttachmentUrls(att) {
     name,
     driveId,
     isImage,
+    isPdf,
+    isAudio,
+    isTextCode,
     isVideo,
     sizeBytes,
     sizeLabel: formatFileSize(sizeBytes),
@@ -76,6 +100,8 @@ export function getAttachmentUrls(att) {
 export default function TaskAttachmentsBar({ attachments, compact = false }) {
   const [activeMedia, setActiveMedia] = useState(null)
   const [qualityMode, setQualityMode] = useState('original') // 'original' | 'adaptive'
+  const [imgFallbackStage, setImgFallbackStage] = useState(0) // 0: stream, 1: fullUrl, 2: drivePreview, 3: failed
+  const [videoFailed, setVideoFailed] = useState(false)
   const [downloadingKey, setDownloadingKey] = useState(null)
   const [downloadState, setDownloadState] = useState({ name: '', pct: 0, loadedBytes: 0, totalBytes: 0 })
   const [downloadError, setDownloadError] = useState('')
@@ -186,7 +212,7 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                 }}
                 title={info.name}
               >
-                {info.isVideo ? '🎬' : info.isImage ? '🖼️' : '📎'} {info.name}
+                {info.isVideo ? '🎬' : info.isImage ? '🖼️' : info.isPdf ? '📄' : info.isAudio ? '🎵' : '📎'} {info.name}
               </span>
 
               {info.sizeLabel && (
@@ -211,6 +237,8 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                   type="button"
                   onClick={() => {
                     setQualityMode('original')
+                    setImgFallbackStage(0)
+                    setVideoFailed(false)
                     setDownloadError('')
                     setMinimized(false)
                     setPlayerPos({
@@ -232,10 +260,16 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                     fontWeight: 700,
                     cursor: 'pointer',
                   }}
-                  title="Play / Preview inside CRM"
+                  title="Play / View inside CRM"
                 >
-                  <Play size={10} fill="currentColor" />
-                  <span>{info.isVideo ? 'Play' : 'View'}</span>
+                  {info.isVideo ? (
+                    <Play size={10} fill="currentColor" />
+                  ) : info.isAudio ? (
+                    <Volume2 size={10} />
+                  ) : (
+                    <Eye size={10} />
+                  )}
+                  <span>{info.isVideo || info.isAudio ? 'Play' : 'View'}</span>
                 </button>
               )}
 
@@ -537,13 +571,94 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
             )}
 
             {!minimized && (
-              <div style={{ background: '#000', minHeight: 340, flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative' }}>
+              <div style={{ background: '#0b0f19', minHeight: 340, flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden' }}>
                 {activeMedia.isImage ? (
-                  <img
-                    src={activeMedia.originalStreamUrl}
-                    alt={activeMedia.name}
-                    style={{ maxWidth: '100%', maxHeight: '62vh', objectFit: 'contain' }}
-                  />
+                  imgFallbackStage === 2 && activeMedia.driveId ? (
+                    <>
+                      <iframe
+                        src={activeMedia.adaptivePreviewUrl}
+                        title={activeMedia.name}
+                        allow="autoplay; fullscreen"
+                        allowFullScreen
+                        style={{ width: '100%', height: '58vh', border: 'none', background: '#0b0f19' }}
+                      />
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          right: 0,
+                          width: 56,
+                          height: 56,
+                          background: 'rgba(0, 0, 0, 0.92)',
+                          zIndex: 10,
+                          pointerEvents: 'auto',
+                        }}
+                      />
+                    </>
+                  ) : imgFallbackStage >= 3 ? (
+                    <div style={{ color: '#fff', padding: 32, textAlign: 'center', display: 'grid', gap: 12 }}>
+                      <FileText size={36} style={{ margin: '0 auto', color: '#94a3b8' }} />
+                      <span>Could not render image preview inline. Use Download above to open it.</span>
+                    </div>
+                  ) : (
+                    <img
+                      key={`${activeMedia.originalStreamUrl}-${imgFallbackStage}`}
+                      src={
+                        imgFallbackStage === 1 && activeMedia.fullUrl && !activeMedia.fullUrl.includes('drive.google.com/file/')
+                          ? activeMedia.fullUrl
+                          : activeMedia.originalStreamUrl
+                      }
+                      alt={activeMedia.name}
+                      onError={() => {
+                        if (imgFallbackStage === 0 && activeMedia.fullUrl && activeMedia.fullUrl !== activeMedia.originalStreamUrl && !activeMedia.fullUrl.includes('drive.google.com/file/')) {
+                          setImgFallbackStage(1)
+                        } else if (activeMedia.driveId && imgFallbackStage < 2) {
+                          setImgFallbackStage(2)
+                        } else {
+                          setImgFallbackStage(3)
+                        }
+                      }}
+                      style={{ maxWidth: '100%', maxHeight: '62vh', objectFit: 'contain', display: 'block' }}
+                    />
+                  )
+                ) : activeMedia.isPdf ? (
+                  <>
+                    <iframe
+                      src={activeMedia.driveId ? activeMedia.adaptivePreviewUrl : activeMedia.originalStreamUrl}
+                      title={activeMedia.name}
+                      allow="autoplay; fullscreen"
+                      allowFullScreen
+                      style={{ width: '100%', height: '62vh', border: 'none', background: '#1e293b' }}
+                    />
+                    {activeMedia.driveId && (
+                      <div
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          right: 0,
+                          width: 56,
+                          height: 56,
+                          background: 'rgba(0, 0, 0, 0.92)',
+                          zIndex: 10,
+                          pointerEvents: 'auto',
+                        }}
+                      />
+                    )}
+                  </>
+                ) : activeMedia.isAudio ? (
+                  <div style={{ padding: 36, width: '100%', maxWidth: 460, display: 'grid', gap: 16, textAlign: 'center' }}>
+                    <div style={{ width: 64, height: 64, borderRadius: 18, background: 'rgba(99,102,241,0.16)', color: '#818cf8', display: 'flex', alignItems: 'center', justifyContent: 'center', margin: '0 auto' }}>
+                      <Volume2 size={30} />
+                    </div>
+                    <div style={{ color: '#f8fafc', fontSize: 14, fontWeight: 700, wordBreak: 'break-word' }}>{activeMedia.name}</div>
+                    <audio
+                      key={activeMedia.originalStreamUrl}
+                      src={activeMedia.originalStreamUrl}
+                      controls
+                      autoPlay
+                      style={{ width: '100%' }}
+                    />
+                  </div>
                 ) : activeMedia.isVideo ? (
                   qualityMode === 'adaptive' && activeMedia.driveId ? (
                     <>
@@ -569,32 +684,63 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                       />
                     </>
                   ) : (
-                    <video
-                      key={activeMedia.originalStreamUrl}
-                      src={activeMedia.originalStreamUrl}
-                      controls
-                      autoPlay
-                      playsInline
-                      preload="metadata"
-                      controlsList="nodownload"
-                      onError={(e) => {
-                        const err = e.currentTarget?.error
-                        if (
-                          err &&
-                          (err.code === 3 || err.code === 4) &&
-                          activeMedia.driveId &&
-                          qualityMode !== 'adaptive'
-                        ) {
-                          setQualityMode('adaptive')
-                        }
-                      }}
-                      style={{ width: '100%', maxHeight: '62vh', outline: 'none' }}
-                    />
+                    videoFailed ? (
+                      <div style={{ color: '#fff', padding: 32, textAlign: 'center', display: 'grid', gap: 12 }}>
+                        <FileText size={36} style={{ margin: '0 auto', color: '#94a3b8' }} />
+                        <span>Could not play video inline. Use Download above to save and view it.</span>
+                      </div>
+                    ) : (
+                      <video
+                        key={activeMedia.originalStreamUrl}
+                        src={activeMedia.originalStreamUrl}
+                        controls
+                        autoPlay
+                        playsInline
+                        preload="metadata"
+                        controlsList="nodownload"
+                        onError={() => {
+                          if (activeMedia.driveId && qualityMode !== 'adaptive') {
+                            setQualityMode('adaptive')
+                          } else {
+                            setVideoFailed(true)
+                          }
+                        }}
+                        style={{ width: '100%', maxHeight: '62vh', outline: 'none' }}
+                      />
+                    )
                   )
+                ) : activeMedia.driveId ? (
+                  <>
+                    <iframe
+                      src={activeMedia.adaptivePreviewUrl}
+                      title={activeMedia.name}
+                      allow="autoplay; fullscreen"
+                      allowFullScreen
+                      style={{ width: '100%', height: '62vh', border: 'none', background: '#1e293b' }}
+                    />
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: 0,
+                        right: 0,
+                        width: 56,
+                        height: 56,
+                        background: 'rgba(0, 0, 0, 0.92)',
+                        zIndex: 10,
+                        pointerEvents: 'auto',
+                      }}
+                    />
+                  </>
+                ) : activeMedia.isTextCode && activeMedia.originalStreamUrl ? (
+                  <iframe
+                    src={activeMedia.originalStreamUrl}
+                    title={activeMedia.name}
+                    style={{ width: '100%', height: '62vh', border: 'none', background: '#ffffff' }}
+                  />
                 ) : (
                   <div style={{ color: '#fff', padding: 32, textAlign: 'center', display: 'grid', gap: 12 }}>
-                    <FileText size={36} style={{ margin: '0 auto' }} />
-                    <span>Preview not available inline. Use Download above to save inside CRM.</span>
+                    <FileText size={36} style={{ margin: '0 auto', color: '#94a3b8' }} />
+                    <span>Preview not available inline for this file format. Use Download above to save inside CRM.</span>
                   </div>
                 )}
               </div>

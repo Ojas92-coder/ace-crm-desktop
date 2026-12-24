@@ -14,6 +14,8 @@ export default function ThemeToggle(){
     }else{
       root.classList.remove('dark')
     }
+    root.dataset.theme = mode
+    root.style.colorScheme = mode
     try{ localStorage.setItem('theme', mode) }catch(e){}
   },[mode])
 

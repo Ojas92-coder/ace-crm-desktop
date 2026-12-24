@@ -1,0 +1,232 @@
+.dark {
+  color-scheme: dark;
+}
+
+.dark .main-viewport {
+  background-color: var(--bg);
+  color: var(--text);
+}
+
+.dark .main-viewport :is(.dashboard-container, .messages-page-wrapper, .messages-page, .cp-shell, .cd-page, .approvals-page, .onboarding-page, .onboarding-crm-page, .mw-page, .tb-page, .client-crm-page, .clients-page, .users-page, .security-page) {
+  background-color: var(--bg) !important;
+  color: var(--text);
+}
+
+.dark .main-viewport [class*="card"]:not([class*="badge"]):not([class*="icon"]):not([class*="header"]):not([class*="content"]):not([class*="copy"]):not([class*="meta"]):not([class*="avatar"]):not([class*="tone"]):not([class*="status"]):not([class*="role"]):not([class*="action"]):not([class*="count"]):not([class*="preview"]):not([class*="title"]):not([class*="heading"]):not([class*="label"]):not([class*="name"]):not([class*="text"]):not([class*="body"]):not([class*="footer"]):not([class*="description"]):not([class*="hint"]):not([class*="img"]):not([class*="media"]),
+.dark .main-viewport [class*="panel"]:not([class*="overlay"]):not([class*="backdrop"]):not([class*="close"]):not([class*="header"]):not([class*="title"]):not([class*="sub"]):not([class*="text"]):not([class*="icon"]):not([class*="action"]):not([class*="footer"]),
+.dark .main-viewport :is(.modal-content, .modal:not([class*="overlay"]):not([class*="backdrop"]), .role-popover, .dropdown-menu, .dropdown-content, .menu-popover, .popover-content, .table-wrap, .table-wrapper, .table-container, .table-responsive, .cd-table-wrap, .user-table-card) {
+  background-color: var(--panel) !important;
+  border-color: var(--border) !important;
+  color: var(--text);
+  box-shadow: var(--shadow-card);
+}
+
+.dark .main-viewport :is(.kpi-card.card-indigo, .kpi-card.card-emerald, .kpi-card.card-purple, .kpi-card.card-rose) {
+  border-left: 3px solid var(--accent);
+}
+
+.dark .main-viewport .kpi-card.card-indigo {
+  border-left-color: #60a5fa;
+}
+
+.dark .main-viewport .kpi-card.card-emerald {
+  border-left-color: #34d399;
+}
+
+.dark .main-viewport .kpi-card.card-purple {
+  border-left-color: #a78bfa;
+}
+
+.dark .main-viewport .kpi-card.card-rose {
+  border-left-color: #fb7185;
+}
+
+.dark .main-viewport :is(.page-header-v2, .dash-header, .conv-header, .conv-header-actions, .cp-topbar, .cp-chat-workspace-head, .cp-chat-conversation-head, .cp-chat-contacts-head, .cd-header, .approvals-panel-head) {
+  background-color: var(--panel);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.dark .main-viewport :is(h1, h2, h3, h4, h5, h6, th) {
+  color: var(--text);
+}
+
+.dark .main-viewport [class*="title"]:not([class*="badge"]):not([class*="status"]):not([class*="tone"]):not([class*="icon"]),
+.dark .main-viewport [class*="heading"]:not([class*="status"]):not([class*="tone"]),
+.dark .main-viewport [class*="name"]:not([class*="status"]):not([class*="tone"]),
+.dark .main-viewport [class*="label"]:not([class*="badge"]):not([class*="status"]):not([class*="tone"]) {
+  color: var(--text);
+}
+
+.dark .main-viewport :is(.page-subtitle, .muted, .text-muted, .dash-header p, .header-title p, .cp-chat-workspace-head p, .cp-chat-contact-dept, .cp-chat-contact-preview, .cp-chat-conversation-head > div > span, .cp-chat-composer-note, .cp-chat-message time, .cp-chat-message-author) {
+  color: var(--muted);
+}
+
+.dark .main-viewport input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]),
+.dark .main-viewport select,
+.dark .main-viewport textarea {
+  border-color: var(--border);
+  background-color: var(--card-2);
+  color: var(--text);
+  color-scheme: dark;
+}
+
+.dark .main-viewport input::placeholder,
+.dark .main-viewport textarea::placeholder {
+  color: var(--muted-dim);
+}
+
+.dark .main-viewport table {
+  background-color: var(--panel);
+  color: var(--text);
+}
+
+.dark .main-viewport thead,
+.dark .main-viewport th {
+  background-color: var(--card-2);
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.dark .main-viewport td,
+.dark .main-viewport tr {
+  border-color: var(--border);
+}
+
+.dark .main-viewport tbody tr:hover {
+  background-color: var(--card-hover);
+}
+
+.dark .main-viewport a:not([class*="btn"]):not([class*="badge"]):not([class*="tag"]):not([class*="status"]):not([class*="nav-item"]) {
+  color: var(--accent);
+}
+
+.dark .main-viewport .cp-nav-item {
+  color: var(--muted);
+}
+
+.dark .main-viewport .cp-nav-item:hover {
+  background-color: var(--card-hover);
+  color: var(--text);
+}
+
+.dark .main-viewport .cp-nav-item.is-active {
+  background-color: var(--accent);
+  color: #10211b;
+}
+
+.dark .main-viewport .cp-brand-pill {
+  border: 1px solid rgba(37, 193, 145, .3);
+  background-color: rgba(37, 193, 145, .14);
+  color: #5ee3b6;
+}
+
+.dark .main-viewport .cp-ai-pill-btn {
+  border-color: rgba(96, 165, 250, .35);
+  background-color: rgba(59, 130, 246, .14);
+  color: #93c5fd;
+}
+
+.dark .main-viewport .cp-logout-btn {
+  border-color: var(--border);
+  background-color: var(--card-2);
+  color: var(--text);
+}
+
+.dark .main-viewport :is(.assign-btn, .btn-outline, .btn-secondary, .btn-conv-tool, .cp-chat-refresh, .cp-chat-tool-button, .cp-chat-staged-file, .cp-chat-mention-popover, .cp-chat-mention-popover button, .cp-chat-background-uploads button, .cp-chat-pending-media button) {
+  border-color: var(--border);
+  background-color: var(--card-2);
+  color: var(--text);
+}
+
+.dark .main-viewport :is(.assign-btn:hover, .btn-outline:hover, .btn-secondary:hover, .cp-chat-mention-popover button:hover, .cp-chat-tool-button:hover:not(:disabled)) {
+  background-color: var(--card-hover);
+}
+
+.dark .main-viewport :is(.cp-chat-workspace, .cp-chat-contacts, .cp-chat-conversation, .cp-chat-composer, .cp-chat-contact, .cp-chat-mention-popover button) {
+  border-color: var(--border);
+}
+
+.dark .main-viewport .cp-chat-contacts,
+.dark .main-viewport .cp-chat-conversation,
+.dark .main-viewport .cp-chat-composer,
+.dark .main-viewport .cp-chat-mention-popover,
+.dark .main-viewport .cp-chat-mention-popover button,
+.dark .main-viewport .cp-chat-contact:not(.is-active) {
+  background-color: var(--panel);
+}
+
+.dark .main-viewport .cp-chat-thread {
+  background-color: #1d2025;
+  background-image: radial-gradient(circle at 1px 1px, rgba(148, 163, 184, .07) 1px, transparent 0);
+}
+
+.dark .main-viewport .cp-chat-message.is-theirs {
+  border-color: var(--border);
+  background: #2a2e35;
+  color: var(--text);
+}
+
+.dark .main-viewport .cp-chat-message.has-video {
+  border-color: var(--border);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.dark .main-viewport .cp-chat-message.has-video time {
+  color: var(--muted);
+}
+
+.dark .main-viewport .cp-chat-message.has-video .cp-chat-media-actions button {
+  background: rgba(37, 193, 145, .12);
+  color: #5ee3b6;
+}
+
+.dark .main-viewport .cp-chat-message.is-theirs time {
+  color: var(--muted);
+}
+
+.dark .main-viewport .cp-chat-pending-media,
+.dark .main-viewport .cp-chat-staged-file {
+  border-color: var(--border);
+  background-color: var(--card-2);
+  color: var(--text);
+}
+
+.dark .main-viewport .cp-chat-pending-media strong,
+.dark .main-viewport .cp-chat-contact-name,
+.dark .main-viewport .cp-chat-conversation-head h4,
+.dark .main-viewport .cp-chat-contacts-head strong,
+.dark .main-viewport .cp-portal-title {
+  color: var(--text);
+}
+
+.dark .main-viewport .cp-chat-search,
+.dark .main-viewport .cp-chat-contact:hover:not(.is-active) {
+  border-color: var(--border);
+  background-color: var(--card-2);
+}
+
+.dark .main-viewport .cp-chat-media-item a,
+.dark .main-viewport .cp-chat-media-item video,
+.dark .main-viewport .portal-msg-media a,
+.dark .main-viewport .portal-msg-media video {
+  background-color: #101216;
+}
+
+.dark .main-viewport .cp-chat-media-item img,
+.dark .main-viewport .portal-msg-media img {
+  background-color: #101216;
+}
+
+.dark .main-viewport .cp-chat-background-uploads i {
+  background-color: var(--border);
+}
+
+.dark .main-viewport .cp-chat-background-uploads i b {
+  background: linear-gradient(90deg, #1eaf83, #48d6a5);
+}
+
+.dark .main-viewport .modal-overlay {
+  background: rgba(3, 5, 9, .78);
+}

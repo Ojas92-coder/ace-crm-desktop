@@ -36,28 +36,33 @@
   text-align: center;
   padding: 8px 0;
   justify-content: center;
+  gap: 0;
 }
 
+.sidebar.collapsed .brand .brand-text,
 .sidebar.collapsed .brand::after {
   display: none;
 }
 
 .sidebar.collapsed .menu a {
   justify-content: center;
-  padding: 12px;
+  gap: 0;
+  padding: 0;
+  width: 46px;
+  height: 46px;
+  margin: 0 auto;
   border-radius: var(--radius-md);
 }
 
 .sidebar.collapsed .menu a .label {
-  opacity: 0;
-  transform: translateX(-10px);
-  width: 0;
-  display: inline-block;
-  pointer-events: none;
+  display: none;
 }
 
 .sidebar.collapsed .menu a svg {
-  margin-right: 0;
+  margin: 0;
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
 }
 
 .sidebar.collapsed .sidebar-footer .user-info {
@@ -67,7 +72,32 @@
 .sidebar.collapsed .sidebar-footer {
   flex-direction: column;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
+  padding: 12px 6px;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.sidebar.collapsed .sidebar-footer .footer-actions {
+  margin-left: 0;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+}
+
+.sidebar.collapsed .sidebar-footer .footer-actions-row {
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.sidebar.collapsed .sidebar-footer .btn-logout,
+.sidebar.collapsed .sidebar-footer button {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  justify-content: center;
 }
 
 /* Brand Header */
@@ -254,7 +284,11 @@
 
 .sidebar.collapsed .menu .nav-claude {
   justify-content: center;
-  padding: 9px 6px;
+  padding: 0;
+  width: 46px;
+  height: 46px;
+  margin: 0 auto 8px;
+  gap: 0;
 }
 
 .sidebar.collapsed .menu .nav-claude .label {
@@ -278,13 +312,26 @@
   display: none;
 }
 
+.footer-actions {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.footer-actions-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .btn-logout {
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid #334155;
+  color: #cbd5e1;
   cursor: pointer;
-  padding: 6px 8px;
-  border-radius: 8px;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 9px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -292,14 +339,15 @@
 }
 
 .btn-logout:hover {
-  background: var(--danger-bg);
-  border-color: var(--danger);
-  color: var(--danger);
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #f87171;
 }
 
 /* Collapse Toggle Button */
 .sidebar .collapse-btn {
-  margin-top: 16px;
+  margin-top: 14px;
+  margin-bottom: 10px;
   width: 100%;
   padding: 9px;
   border-radius: var(--radius-md);
@@ -322,6 +370,7 @@
   padding: 0;
   margin-left: auto;
   margin-right: auto;
+  margin-bottom: 10px;
   border-radius: 50%;
 }
 
@@ -335,10 +384,10 @@
   margin-top: auto;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 12px 10px;
-  border-top: 1px solid #2E3138;
-  background: #202227;
+  border: 1px solid #2E3138;
+  background: #1e2025;
   border-radius: var(--radius-md);
 }
 

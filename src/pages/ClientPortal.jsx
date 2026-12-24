@@ -1,6 +1,7 @@
-import React, { useContext, useEffect, useMemo, useState } from 'react'
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AuthContext } from '../context/AuthProvider'
+import { useUploadQueue } from '../context/UploadQueueProvider'
 import {
   Send,
   RefreshCw,
@@ -12,11 +13,28 @@ import {
   Play,
   Trash2,
   AlertTriangle,
+  Ticket,
+  Paperclip,
+  ExternalLink,
+  Link2,
+  MessageCircle,
+  Search,
+  Users,
+  AtSign,
+  Image as ImageIcon,
+  Download,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  BarChart3,
+  CheckCircle2,
+  Clock,
 } from 'lucide-react'
-import { authFetch } from '../utils/api'
+import { authFetch, resolveUrl } from '../utils/api'
 import auth from '../utils/auth'
-import { uploadFileToCrmDrive } from '../utils/driveUpload'
-import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
+import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks, uploadFileToCrmDrive } from '../utils/driveUpload'
+import TaskAttachmentsBar, { extractDriveFileId } from '../components/TaskAttachmentsBar'
+import ChatVideoPlayer from '../components/ChatVideoPlayer'
 import './client-portal.css'
 
 const DELIVERABLE_SLOTS = [
@@ -58,6 +76,69 @@ function formatFileSize(bytes) {
   if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`
   if (b >= 1024) return `${Math.round(b / 1024)} KB`
   return `${b} B`
+}
+
+function getChatMediaMimeType(file) {
+  if (file.type.startsWith('image/') || file.type.startsWith('video/')) return file.type
+  const extension = file.name.split('.').pop()?.toLowerCase()
+  const types = {
+    avif: 'image/avif',
+    bmp: 'image/bmp',
+    gif: 'image/gif',
+    jpeg: 'image/jpeg',
+    jpg: 'image/jpeg',
+    m4v: 'video/x-m4v',
+    mkv: 'video/x-matroska',
+    mov: 'video/quicktime',
+    mp4: 'video/mp4',
+    png: 'image/png',
+    webm: 'video/webm',
+    webp: 'image/webp',
+  }
+  return types[extension] || ''
+}
+
+function getChatUploadFile(file) {
+  const type = getChatMediaMimeType(file)
+  return file.type === type ? file : new File([file], file.name, { type })
+}
+
+function createChatUploadId() {
+  return globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 12)}`
+}
+
+function getChatAttachmentSource(attachment) {
+  const driveFileId = String(attachment?.driveFileId || attachment?.fileId || '').trim()
+  const filename = attachment?.originalName || attachment?.filename || 'Chat attachment'
+  if (driveFileId) return buildAuthenticatedDriveStreamUrl(driveFileId, filename)
+  const url = String(attachment?.url || '').trim()
+  if (/^\/uploads\/[a-zA-Z0-9._-]+$/.test(url)) return resolveUrl(url)
+  if (/^https:\/\/drive\.google\.com\//i.test(url)) return url
+  return ''
+}
+
+function isChatImage(attachment) {
+  const type = String(attachment?.mimetype || attachment?.mimeType || '').toLowerCase()
+  const name = String(attachment?.originalName || attachment?.filename || '')
+  return type.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif|bmp)$/i.test(name)
+}
+
+function isChatVideo(attachment) {
+  const type = String(attachment?.mimetype || attachment?.mimeType || '').toLowerCase()
+  const name = String(attachment?.originalName || attachment?.filename || '')
+  return type.startsWith('video/') || /\.(mp4|mov|webm|m4v|mkv|avi)$/i.test(name)
+}
+
+function renderChatText(text, isMine) {
+  return String(text || '').split(/(@[A-Za-z0-9_.-]+)/g).map((part, index) =>
+    part.startsWith('@') && part.length > 1
+      ? (
+        <strong key={index} className={`cp-chat-mention ${isMine ? 'is-mine' : ''}`}>
+          {part}
+        </strong>
+      )
+      : <React.Fragment key={index}>{part}</React.Fragment>
+  )
 }
 
 function getTaskStepIndex(t) {
@@ -181,13 +262,29 @@ export default function ClientPortal() {
   const [leads, setLeads] = useState([])
   const [leadsSummary, setLeadsSummary] = useState({ total: 0, good: 0, bad: 0, not_picked: 0, converted: 0, unmarked: 0 })
   const [loading, setLoading] = useState(true)
+  const [reportMonth, setReportMonth] = useState(() => {
+    const d = new Date()
+    return new Date(d.getFullYear(), d.getMonth(), 1)
+  })
+  const [selectedReportDate, setSelectedReportDate] = useState(() => {
+    const d = new Date()
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  })
   const [chatInput, setChatInput] = useState('')
   const [sending, setSending] = useState(false)
+  const [chatSearch, setChatSearch] = useState('')
+  const [chatError, setChatError] = useState('')
+  const [chatAttachments, setChatAttachments] = useState([])
+  const [chatMentions, setChatMentions] = useState([])
+  const [chatMentionQuery, setChatMentionQuery] = useState(null)
+  const [chatUploadJobs, setChatUploadJobs] = useState([])
+  const [chatDownloadState, setChatDownloadState] = useState(null)
   const [busyId, setBusyId] = useState(null)
   const [previewTask, setPreviewTask] = useState(null)
   const [homeReqFilter, setHomeReqFilter] = useState('all') // 'all' | 'website'
   const [selectedChatManagerId, setSelectedChatManagerId] = useState('')
-  const [seenMsgCount, setSeenMsgCount] = useState(0)
+  const chatMessagesEndRef = useRef(null)
+  const chatFileInputRef = useRef(null)
   const [feedbackTarget, setFeedbackTarget] = useState(null)
   const [feedbackRating, setFeedbackRating] = useState(5)
   const [feedbackText, setFeedbackText] = useState('')
@@ -205,8 +302,9 @@ export default function ClientPortal() {
   const [sugTitle, setSugTitle] = useState('')
   const [sugDesc, setSugDesc] = useState('')
   const [sugCategory, setSugCategory] = useState('Reel / Video')
+  const [sugRefUrl, setSugRefUrl] = useState('')
+  const [sugFilter, setSugFilter] = useState('all') // 'all' | 'client' | 'agency'
   const [sugPendingFile, setSugPendingFile] = useState(null)
-  const [sugQueue, setSugQueue] = useState([])
   const [sugMsg, setSugMsg] = useState(null)
   const [sugError, setSugError] = useState(null)
 
@@ -219,10 +317,32 @@ export default function ClientPortal() {
   const [tktStatusFilter, setTktStatusFilter] = useState('all')
   const [tktDateFilter, setTktDateFilter] = useState('')
   const [tktPendingFile, setTktPendingFile] = useState(null)
-  const [tktQueue, setTktQueue] = useState([])
   const [tktSubmitting, setTktSubmitting] = useState(false)
   const [tktMsg, setTktMsg] = useState(null)
   const [tktError, setTktError] = useState(null)
+
+  const {
+    tktQueue,
+    sugQueue,
+    queueVersion,
+    lastDoneNotice,
+    enqueueTicket,
+    enqueueSuggestion,
+    dismissTicketQueueItem,
+    dismissSuggestionQueueItem,
+  } = useUploadQueue()
+
+  useEffect(() => {
+    if (queueVersion > 0) {
+      loadPortal(true)
+    }
+  }, [queueVersion])
+
+  useEffect(() => {
+    if (!lastDoneNotice) return
+    if (lastDoneNotice.kind === 'ticket') setTktMsg(lastDoneNotice.text)
+    if (lastDoneNotice.kind === 'suggestion') setSugMsg(lastDoneNotice.text)
+  }, [lastDoneNotice])
 
   // Task Builder state (Requests tab)
   const [tbMode, setTbMode] = useState('manual')
@@ -242,6 +362,31 @@ export default function ClientPortal() {
   const [tbSubmitting, setTbSubmitting] = useState(false)
   const [tbMsg, setTbMsg] = useState(null)
   const [tbError, setTbError] = useState(null)
+
+  // Auto-clear status notices once their queue has finished
+  useEffect(() => {
+    if (!tktMsg) return
+    const active = tktQueue.some((q) => q.status === 'uploading' || q.status === 'creating')
+    if (active) return
+    const timer = setTimeout(() => setTktMsg(null), 3000)
+    return () => clearTimeout(timer)
+  }, [tktMsg, tktQueue])
+
+  useEffect(() => {
+    if (!tbMsg) return
+    const active = tbQueue.some((q) => q.status === 'uploading' || q.status === 'creating')
+    if (active) return
+    const timer = setTimeout(() => setTbMsg(null), 3000)
+    return () => clearTimeout(timer)
+  }, [tbMsg, tbQueue])
+
+  useEffect(() => {
+    if (!sugMsg) return
+    const active = sugQueue.some((q) => q.status === 'uploading' || q.status === 'creating')
+    if (active) return
+    const timer = setTimeout(() => setSugMsg(null), 3000)
+    return () => clearTimeout(timer)
+  }, [sugMsg, sugQueue])
 
   // Client Ace AI Modal
   const [aiOpen, setAiOpen] = useState(false)
@@ -281,14 +426,15 @@ export default function ClientPortal() {
         if (feed.leadsSummary) setLeadsSummary(feed.leadsSummary)
         const handlers = Array.isArray(feed.dealHandlers) ? feed.dealHandlers : []
         setDealHandlers(handlers)
-        if (handlers.length > 0 && !tbAssigneeId) {
-          setTbAssigneeId(String(handlers[0].id))
-        }
-        if (handlers.length > 0 && !tktDealerId) {
-          setTktDealerId(String(handlers[0].id))
-        }
-        if (handlers.length > 0 && !selectedChatManagerId) {
-          setSelectedChatManagerId(String(handlers[0].id))
+        if (handlers.length > 0) {
+          const firstId = String(handlers[0].id)
+          setTbAssigneeId((prev) => prev || firstId)
+          setTktDealerId((prev) => prev || firstId)
+          setSelectedChatManagerId((prev) =>
+            handlers.some((handler) => String(handler.id) === prev) ? prev : firstId
+          )
+        } else {
+          setSelectedChatManagerId('')
         }
       }
     } catch (err) {
@@ -304,6 +450,67 @@ export default function ClientPortal() {
     const timer = setInterval(() => loadPortal(true), 15000)
     return () => clearInterval(timer)
   }, [])
+
+  useEffect(() => {
+    if (navTab !== 'chat' || !client?.id) return undefined
+    let active = true
+    const refreshChatThread = async () => {
+      try {
+        const res = await authFetch(`/api/clients/${client.id}/portal-messages/thread`)
+        if (!res.ok) throw new Error('Unable to refresh client chat')
+        const data = await res.json()
+        if (active && Array.isArray(data.messages)) setMessages(data.messages)
+      } catch (error) {
+        if (active) console.error('Client chat refresh error:', error)
+      }
+    }
+    const timer = setInterval(refreshChatThread, 4000)
+    return () => {
+      active = false
+      clearInterval(timer)
+    }
+  }, [navTab, client?.id])
+
+  useEffect(() => {
+    if (navTab !== 'chat' || !client?.id || !selectedChatManagerId) return undefined
+    const hasUnreadMessages = messages.some(
+      (message) =>
+        Number(message.sender_id) === Number(selectedChatManagerId) &&
+        Number(message.sender_id) !== Number(currentUser?.id) &&
+        !message.read_at
+    )
+    if (!hasUnreadMessages) return undefined
+    let active = true
+    authFetch(`/api/clients/${client.id}/portal-messages/read`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dealerUserId: Number(selectedChatManagerId) }),
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error('Could not mark dealer messages as read')
+        if (!active) return
+        const now = new Date().toISOString()
+        setMessages((prev) => {
+          let changed = false
+          const updated = prev.map((message) => {
+            if (Number(message.sender_id) !== Number(selectedChatManagerId) || message.read_at) return message
+            changed = true
+            return { ...message, read_at: now }
+          })
+          return changed ? updated : prev
+        })
+      })
+      .catch((error) => console.error('Client chat read-state error:', error))
+    return () => {
+      active = false
+    }
+  }, [navTab, client?.id, selectedChatManagerId, messages, currentUser?.id])
+
+  useEffect(() => {
+    if (navTab === 'chat') {
+      chatMessagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
+    }
+  }, [navTab, messages, selectedChatManagerId])
 
   const websiteTasks = useMemo(() => tasks.filter(isWebsiteTask), [tasks])
 
@@ -460,7 +667,7 @@ export default function ClientPortal() {
     }
   }
 
-  async function handleCreateTicket(e) {
+  function handleCreateTicket(e) {
     e.preventDefault()
     if (!client) return
     setTktError(null)
@@ -480,71 +687,20 @@ export default function ClientPortal() {
     setTktTag('new_work')
     setTktPriority('P2')
     setTktPendingFile(null)
-    setTktMsg(
-      pendingFile
-        ? `Queued! Uploading "${pendingFile.name}" and raising ticket.`
-        : 'Ticket queued & submitting!'
-    )
 
-    const qid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-    setTktQueue((prev) => [
-      {
-        id: qid,
-        title,
-        fileName: pendingFile ? pendingFile.name : null,
-        fileSize: pendingFile ? pendingFile.size : 0,
-        pct: pendingFile ? 0 : 100,
-        status: pendingFile ? 'uploading' : 'creating',
-        error: null,
-      },
-      ...prev,
-    ])
-
-    try {
-      const attachments = []
-      if (pendingFile) {
-        const uploaded = await uploadFileToCrmDrive(
-          pendingFile,
-          { clientName: client.name || '', taskTitle: `Ticket - ${title}` },
-          (pct) => {
-            setTktQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct } : it)))
-          }
-        )
-        attachments.push({
-          url: uploaded.url || uploaded.driveUrl,
-          driveFileId: uploaded.driveFileId || uploaded.fileId,
-          filename: uploaded.originalName || uploaded.filename || pendingFile.name,
-          originalName: uploaded.originalName || pendingFile.name,
-          size: uploaded.size || pendingFile.size,
-          mimetype: uploaded.mimetype || pendingFile.type || 'video/mp4',
-        })
-      }
-
-      setTktQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct: 100, status: 'creating' } : it)))
-      const res = await authFetch(`/api/clients/${client.id}/portal-tickets`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title,
-          description,
-          assignedDealerId,
-          tag,
-          priority,
-          attachments: attachments.length > 0 ? attachments : undefined,
-        }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || data.message || 'Could not raise ticket')
-      setTktQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, status: 'done', pct: 100 } : it)))
-      await loadPortal(true)
-    } catch (err) {
-      setTktQueue((prev) =>
-        prev.map((it) => (it.id === qid ? { ...it, status: 'failed', error: err.message || 'Failed' } : it))
-      )
-    }
+    enqueueTicket({
+      clientId: client.id,
+      clientName: client.name || '',
+      title,
+      description,
+      assignedDealerId,
+      tag,
+      priority,
+      pendingFile,
+    })
   }
 
-  async function handleSuggestionSubmit(e) {
+  function handleSuggestionSubmit(e) {
     e.preventDefault()
     if (!client) return
     setSugError(null)
@@ -553,70 +709,22 @@ export default function ClientPortal() {
     const title = sugTitle.trim()
     const description = sugDesc.trim()
     const category = sugCategory
+    const referenceUrl = sugRefUrl.trim()
     const pendingFile = sugPendingFile
     setSugTitle('')
     setSugDesc('')
+    setSugRefUrl('')
     setSugPendingFile(null)
-    setSugMsg(
-      pendingFile
-        ? `Queued! Uploading "${pendingFile.name}" and sending suggestion.`
-        : 'Suggestion queued & sending!'
-    )
 
-    const qid = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-    setSugQueue((prev) => [
-      {
-        id: qid,
-        title,
-        fileName: pendingFile ? pendingFile.name : null,
-        fileSize: pendingFile ? pendingFile.size : 0,
-        pct: pendingFile ? 0 : 100,
-        status: pendingFile ? 'uploading' : 'creating',
-        error: null,
-      },
-      ...prev,
-    ])
-
-    try {
-      const attachments = []
-      if (pendingFile) {
-        const uploaded = await uploadFileToCrmDrive(
-          pendingFile,
-          { clientName: client.name || '', taskTitle: `Suggestion - ${title}` },
-          (pct) => {
-            setSugQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct } : it)))
-          }
-        )
-        attachments.push({
-          url: uploaded.url || uploaded.driveUrl,
-          driveFileId: uploaded.driveFileId || uploaded.fileId,
-          filename: uploaded.originalName || uploaded.filename || pendingFile.name,
-          originalName: uploaded.originalName || pendingFile.name,
-          size: uploaded.size || pendingFile.size,
-          mimetype: uploaded.mimetype || pendingFile.type || 'video/mp4',
-        })
-      }
-
-      setSugQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct: 100, status: 'creating' } : it)))
-      const res = await authFetch(`/api/clients/${client.id}/portal-suggestions`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title,
-          description,
-          category,
-          attachments: attachments.length > 0 ? attachments : undefined,
-        }),
-      })
-      const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.error || data.message || 'Could not submit suggestion')
-      setSugQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, status: 'done', pct: 100 } : it)))
-      await loadPortal(true)
-    } catch (err) {
-      setSugQueue((prev) =>
-        prev.map((it) => (it.id === qid ? { ...it, status: 'failed', error: err.message || 'Failed' } : it))
-      )
-    }
+    enqueueSuggestion({
+      clientId: client.id,
+      clientName: client.name || '',
+      title,
+      description,
+      category,
+      referenceUrl,
+      pendingFile,
+    })
   }
 
   async function handleSuggestionRespond(suggestionId, decision) {
@@ -649,24 +757,219 @@ export default function ClientPortal() {
     }
   }
 
+  function handleChatInputChange(event) {
+    const value = event.target.value
+    setChatInput(value)
+    const match = value.match(/(?:^|\s)@([A-Za-z0-9_.-]*)$/)
+    setChatMentionQuery(match ? match[1].toLowerCase() : null)
+  }
+
+  function insertChatMention(dealer) {
+    const tag = `@${String(dealer.name || 'dealer').replace(/[^A-Za-z0-9_.-]/g, '')}`
+    const updated = chatInput.replace(/(?:^|\s)@([A-Za-z0-9_.-]*)$/, (match) =>
+      `${match.startsWith(' ') ? ' ' : ''}${tag} `
+    )
+    setChatInput(updated)
+    setChatMentions((prev) =>
+      prev.some((mention) => Number(mention.id) === Number(dealer.id))
+        ? prev
+        : [...prev, { id: Number(dealer.id), name: dealer.name }]
+    )
+    setChatMentionQuery(null)
+  }
+
+  function handleChatFileSelect(event) {
+    const selectedFiles = Array.from(event.target.files || [])
+    event.target.value = ''
+    if (selectedFiles.length === 0) return
+    const supportedFiles = selectedFiles.filter((file) => getChatMediaMimeType(file))
+    const rejectedCount = selectedFiles.length - supportedFiles.length
+    const availableSlots = Math.max(0, 10 - chatAttachments.length)
+    const acceptedFiles = supportedFiles.slice(0, availableSlots)
+    setChatAttachments((prev) => [
+      ...prev,
+      ...acceptedFiles.map((file) => ({
+        file,
+        uploadId: createChatUploadId(),
+      })),
+    ])
+    if (rejectedCount > 0) setChatError('Only image and video files can be attached.')
+    else if (supportedFiles.length > availableSlots) setChatError('You can attach up to 10 media files per message.')
+    else setChatError('')
+  }
+
+  async function uploadChatAttachment(job) {
+    setChatUploadJobs((prev) =>
+      prev.map((item) => item.uploadId === job.uploadId
+        ? { ...item, status: 'uploading', pct: 0, error: '' }
+        : item)
+    )
+    try {
+      const file = getChatUploadFile(job.file)
+      let uploaded = job.uploaded
+      if (!uploaded) {
+        const result = await uploadFileToCrmDrive(
+          file,
+          { clientName: job.clientName, taskTitle: job.taskTitle },
+          (progress) => {
+            const pct = typeof progress === 'number' ? progress : Number(progress?.pct || 0)
+            setChatUploadJobs((prev) =>
+              prev.map((item) => item.uploadId === job.uploadId ? { ...item, pct } : item)
+            )
+          }
+        )
+        const driveFileId = result?.driveFileId || result?.fileId || null
+        const url = result?.url || result?.driveUrl || null
+        if (!driveFileId && !url) {
+          throw new Error(`Drive upload did not return a file reference for ${file.name}`)
+        }
+        uploaded = {
+          uploadId: job.uploadId,
+          status: 'complete',
+          driveFileId,
+          url,
+          filename: result.originalName || result.filename || file.name,
+          originalName: file.name,
+          size: result.size || file.size,
+          mimetype: getChatMediaMimeType(file),
+        }
+        setChatUploadJobs((prev) =>
+          prev.map((item) => item.uploadId === job.uploadId ? { ...item, uploaded } : item)
+        )
+      }
+
+      const res = await authFetch(
+        `/api/clients/${job.clientId}/portal-messages/${job.messageId}/attachments/${encodeURIComponent(job.uploadId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            attachment: uploaded,
+          }),
+        }
+      )
+      if (!res.ok) {
+        const response = await res.json().catch(() => ({}))
+        throw new Error(response.message || `Could not finish uploading ${file.name}`)
+      }
+      setChatUploadJobs((prev) => prev.filter((item) => item.uploadId !== job.uploadId))
+      void loadPortal(true)
+    } catch (error) {
+      try {
+        const statusRes = await authFetch(
+          `/api/clients/${job.clientId}/portal-messages/${job.messageId}/attachments/${encodeURIComponent(job.uploadId)}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status: 'failed' }),
+          }
+        )
+        if (!statusRes.ok) throw new Error('The server could not save the failed upload status')
+      } catch (statusError) {
+        console.error('Unable to update failed chat upload status:', statusError)
+      }
+      setChatUploadJobs((prev) =>
+        prev.map((item) => item.uploadId === job.uploadId
+          ? { ...item, status: 'failed', error: error.message || 'Upload failed' }
+          : item)
+      )
+      void loadPortal(true)
+    }
+  }
+
+  function retryChatAttachment(uploadId) {
+    const job = chatUploadJobs.find((item) => item.uploadId === uploadId)
+    if (job?.status === 'failed') void uploadChatAttachment(job)
+  }
+
+  async function downloadChatAttachment(attachment, key) {
+    const fileName = attachment.originalName || attachment.filename || 'Chat media'
+    const driveId = attachment.driveFileId || attachment.fileId || extractDriveFileId(attachment)
+    const url = getChatAttachmentSource(attachment)
+    if (!driveId && !url) {
+      setChatError(`Download is unavailable for ${fileName}.`)
+      return
+    }
+
+    setChatError('')
+    setChatDownloadState({ key, pct: 0 })
+    try {
+      await downloadFileInChunks({
+        driveId,
+        url: driveId ? undefined : url,
+        fileName,
+        onProgress: (progress) => {
+          setChatDownloadState({ key, pct: Number(progress?.pct || 0) })
+        },
+      })
+    } catch (error) {
+      setChatError(`Could not download ${fileName}: ${error.message || 'Please try again.'}`)
+    } finally {
+      setChatDownloadState(null)
+    }
+  }
+
+  async function uploadChatAttachmentBatch(jobs) {
+    for (const job of jobs) {
+      await uploadChatAttachment(job)
+    }
+  }
+
   async function handleSendMessage(e) {
     e.preventDefault()
-    if (!client || !chatInput.trim()) return
+    if (!client || !selectedChatManagerId || (!chatInput.trim() && chatAttachments.length === 0)) return
+    const messageText = chatInput.trim()
+    const pendingAttachments = [...chatAttachments]
+    const mentions = [...chatMentions]
     setSending(true)
+    setChatError('')
     try {
+      const placeholders = pendingAttachments.map(({ file, uploadId }) => ({
+        uploadId,
+        filename: file.name,
+        originalName: file.name,
+        size: file.size,
+        mimetype: getChatMediaMimeType(file),
+        status: 'uploading',
+      }))
       const res = await authFetch(`/api/clients/${client.id}/portal-messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          message: chatInput.trim(),
-          recipientUserId: selectedChatManagerId && selectedChatManagerId !== 'all' ? Number(selectedChatManagerId) : null,
+          message: messageText,
+          recipientUserId: Number(selectedChatManagerId),
+          attachments: placeholders,
+          mentions,
         }),
       })
-      if (!res.ok) throw new Error('Failed to send message')
+      if (!res.ok) {
+        const result = await res.json().catch(() => ({}))
+        throw new Error(result.message || 'Failed to send message')
+      }
+      const result = await res.json()
+      if (pendingAttachments.length > 0 && !result?.id) {
+        throw new Error('The chat message was sent without an upload reference; refresh the chat before retrying.')
+      }
+      const uploadJobs = pendingAttachments.map(({ file, uploadId }) => ({
+        file,
+        uploadId,
+        messageId: result.id,
+        clientId: client.id,
+        recipientUserId: Number(selectedChatManagerId),
+        clientName: client.name || '',
+        taskTitle: `Chat - ${activeChatDealer?.name || 'Client dealer'}`,
+      }))
       setChatInput('')
-      await loadPortal(true)
+      setChatAttachments([])
+      setChatMentions([])
+      setChatMentionQuery(null)
+      if (uploadJobs.length > 0) {
+        setChatUploadJobs((prev) => [...prev, ...uploadJobs.map((job) => ({ ...job, status: 'queued', pct: 0 }))])
+        void uploadChatAttachmentBatch(uploadJobs)
+      }
+      void loadPortal(true)
     } catch (err) {
-      alert(err.message || 'Failed to send message')
+      setChatError(err.message || 'Failed to send message')
     } finally {
       setSending(false)
     }
@@ -710,7 +1013,7 @@ export default function ClientPortal() {
           filename: uploaded.originalName || uploaded.filename || pendingFile.name,
           originalName: uploaded.originalName || pendingFile.name,
           size: uploaded.size || pendingFile.size,
-          mimetype: uploaded.mimetype || pendingFile.type || 'video/mp4',
+          mimetype: uploaded.mimetype || pendingFile.type || 'application/octet-stream',
         })
       }
 
@@ -890,23 +1193,57 @@ export default function ClientPortal() {
     () => suggestions.filter((s) => !['approved', 'not_now'].includes(String(s.stage || '').toLowerCase())).length,
     [suggestions]
   )
-  const unreadAgencyMsgs = useMemo(() => {
-    const agencyCount = messages.filter((m) => Number(m.sender_id) !== Number(currentUser?.id)).length
-    return Math.max(0, agencyCount - seenMsgCount)
-  }, [messages, seenMsgCount, currentUser?.id])
+  const chatUnreadCounts = useMemo(() => {
+    const counts = {}
+    messages.forEach((message) => {
+      if (message.read_at || Number(message.sender_id) === Number(currentUser?.id)) return
+      const dealer = dealHandlers.find((handler) => Number(handler.id) === Number(message.sender_id))
+      if (!dealer) return
+      const dealerId = String(dealer.id)
+      counts[dealerId] = (counts[dealerId] || 0) + 1
+    })
+    return counts
+  }, [messages, dealHandlers, currentUser?.id])
+
+  const unreadChatCount = Object.values(chatUnreadCounts).reduce((total, count) => total + count, 0)
+  const activeChatDealer = dealHandlers.find((handler) => String(handler.id) === selectedChatManagerId)
+  const activeChatUploads = chatUploadJobs.filter(
+    (job) => Number(job.recipientUserId) === Number(selectedChatManagerId)
+  )
+  const filteredChatDealers = dealHandlers.filter((handler) => {
+    const search = chatSearch.trim().toLowerCase()
+    return !search || `${handler.name || ''} ${(handler.client_departments || []).join(' ')} ${handler.department || ''}`
+      .toLowerCase()
+      .includes(search)
+  })
+  const selectedThreadMessages = messages.filter(
+    (message) =>
+      Number(message.sender_id) === Number(selectedChatManagerId) ||
+      Number(message.recipient_user_id) === Number(selectedChatManagerId) ||
+      (Array.isArray(message.mentions) &&
+        message.mentions.some((mention) => Number(mention.id) === Number(selectedChatManagerId)))
+  )
+  const chatMentionCandidates = chatMentionQuery === null
+    ? []
+    : dealHandlers
+        .filter((dealer) =>
+          `${dealer.name || ''} ${(dealer.client_departments || []).join(' ')} ${dealer.department || ''}`
+            .toLowerCase()
+            .includes(chatMentionQuery)
+        )
+        .slice(0, 6)
 
   useEffect(() => {
-    if (navTab === 'chat' || navTab === 'reports') {
-      const agencyCount = messages.filter((m) => Number(m.sender_id) !== Number(currentUser?.id)).length
-      setSeenMsgCount(agencyCount)
-    }
-  }, [navTab, messages, currentUser?.id])
+    window.dispatchEvent(
+      new CustomEvent('ace-client-chat-unread-updated', { detail: { unreadCount: unreadChatCount } })
+    )
+  }, [unreadChatCount])
 
   const navCounters = {
     approvals: readyTasks.length,
     suggestions: pendingSuggestionsCount,
     leads: Number(leadsSummary.unmarked || 0),
-    reports: unreadAgencyMsgs,
+    chat: unreadChatCount,
   }
 
   const topbar = null
@@ -969,7 +1306,7 @@ export default function ClientPortal() {
     <div className="cp-shell">
       {topbar}
 
-      <main className="cp-main">
+      <main className={navTab === 'chat' ? 'cp-main cp-main-chat' : 'cp-main'}>
         {/* HOME PAGE */}
         {navTab === 'home' && (
           <>
@@ -983,10 +1320,11 @@ export default function ClientPortal() {
               <div className="cp-raise-wrap">
                 <button
                   type="button"
-                  className="cp-btn-primary"
+                  className="cp-btn-raise-smart"
                   onClick={() => setNavTab('requests')}
                 >
-                  + Raise a request
+                  <Ticket size={15} />
+                  <span>+ Raise a Ticket</span>
                 </button>
                 <span className="cp-raise-hint">or chat directly with your team</span>
               </div>
@@ -1144,6 +1482,7 @@ export default function ClientPortal() {
                       const step = getTaskStepIndex(t)
                       const st = getTaskClientStatus(t)
                       const mgrInfo = getClientFacingManager(t)
+                      const reqMedia = buildTaskMedia(t)
                       return (
                         <div key={t.id} className="cp-request-row">
                           <div className="cp-request-top">
@@ -1164,6 +1503,11 @@ export default function ClientPortal() {
                               {st.label}
                             </span>
                           </div>
+                          {reqMedia.length > 0 && (
+                            <div style={{ marginTop: 4, marginBottom: 6 }}>
+                              <TaskAttachmentsBar attachments={reqMedia} compact />
+                            </div>
+                          )}
                           <div className="cp-steps-4">
                             {['Received', 'In progress', 'Review', 'Done'].map((lbl, idx) => {
                               const pos = idx + 1
@@ -1304,359 +1648,116 @@ export default function ClientPortal() {
           </>
         )}
 
-        {/* REFERENCE & SUGGESTION: TASKS & TASK BUILDER */}
-        {navTab === 'suggestions' && (
-          <div className="cp-col-stack">
-            <div className="cp-home-grid" style={{ gridTemplateColumns: 'minmax(0, 1.35fr) minmax(360px, 1fr)', gap: 22 }}>
-              <section className="cp-card" style={{ order: 2 }}>
-              <div className="cp-card-head">
-                <div>
-                  <h3>Raise a Ticket — Task Builder</h3>
-                  <span style={{ fontSize: 12, color: '#6b7280' }}>
-                    Upload raw video/files &amp; assign to your authorized team
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  <button
-                    type="button"
-                    className={`cp-nav-item ${tbMode === 'manual' ? 'is-active' : ''}`}
-                    onClick={() => setTbMode('manual')}
-                  >
-                    Manual
-                  </button>
-                  <button
-                    type="button"
-                    className={`cp-nav-item ${tbMode === 'ai' ? 'is-active' : ''}`}
-                    onClick={() => setTbMode('ai')}
-                  >
-                    ✨ AI Task
-                  </button>
-                </div>
-              </div>
-
-              {tbError && (
-                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', padding: '10px 12px', borderRadius: 9, fontSize: 13, marginBottom: 12 }}>
-                  {tbError}
-                </div>
-              )}
-              {tbMsg && (
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#15803d', padding: '10px 12px', borderRadius: 9, fontSize: 13, marginBottom: 12 }}>
-                  {tbMsg}
-                </div>
-              )}
-
-              {dealHandlers.length === 0 ? (
-                <div style={{ background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', padding: 14, borderRadius: 10, fontSize: 13 }}>
-                  No authorized team member is assigned to <strong>{client.name}</strong> yet in Build Task Approval Team.
-                </div>
-              ) : (
-                <>
-                  <div style={{ border: '1.5px dashed #cbd5e1', borderRadius: 12, padding: 14, background: '#f8fafc', marginBottom: 14 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <UploadCloud size={19} color="#2563eb" />
-                        <div>
-                          <div style={{ fontSize: 13, fontWeight: 700 }}>Attach Video / Reference File (Background Queue)</div>
-                          <div style={{ fontSize: 11.5, color: '#6b7280' }}>No waiting — submit immediately &amp; video uploads in background</div>
-                        </div>
-                      </div>
-                      <label className="cp-btn-primary" style={{ padding: '8px 14px', fontSize: 12.5, cursor: 'pointer' }}>
-                        <Film size={14} />
-                        <span>{tbPendingFile ? 'Change Video / File' : 'Choose Video / File'}</span>
-                        <input
-                          type="file"
-                          accept="video/*,image/*,.pdf"
-                          style={{ display: 'none' }}
-                          onChange={(e) => {
-                            handleClientFileSelect(e.target.files)
-                            e.target.value = ''
-                          }}
-                        />
-                      </label>
-                    </div>
-                    {tbPendingFile && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-                        <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '5px 10px', borderRadius: 7, fontSize: 12, fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <Film size={13} />
-                          <span>{tbPendingFile.name} ({(tbPendingFile.size / (1024 * 1024)).toFixed(1)} MB)</span>
-                          <X size={13} style={{ cursor: 'pointer' }} onClick={() => setTbPendingFile(null)} />
-                        </span>
-                      </div>
-                    )}
-                  </div>
-
-                  {tbMode === 'ai' ? (
-                    <form onSubmit={handleAiCreateTask} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      <textarea
-                        rows={4}
-                        className="cp-input"
-                        value={tbAiPrompt}
-                        onChange={(e) => setTbAiPrompt(e.target.value)}
-                        placeholder={`Example: Edit this reel and assign to ${dealHandlers[0]?.name || 'team'}`}
-                        required
-                      />
-                      <button type="submit" className="cp-btn-primary" disabled={tbSubmitting || tbUploading}>
-                        <Sparkles size={14} />
-                        <span>{tbSubmitting ? 'Assigning...' : 'Generate & Assign Task'}</span>
-                      </button>
-                    </form>
-                  ) : (
-                    <form onSubmit={handleCreateClientTask} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                      <input
-                        type="text"
-                        className="cp-input"
-                        value={tbTitle}
-                        onChange={(e) => setTbTitle(e.target.value)}
-                        placeholder="Task title (e.g. Correct price in reel)"
-                        required
-                      />
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                        <select className="cp-input" value={tbAssigneeId} onChange={(e) => setTbAssigneeId(e.target.value)} required>
-                          <option value="">Assign to team member</option>
-                          {dealHandlers.map((emp) => (
-                            <option key={emp.id} value={emp.id}>
-                              {emp.name} {emp.client_departments?.length ? `(${emp.client_departments.join(', ')})` : ''}
-                            </option>
-                          ))}
-                        </select>
-                        <select className="cp-input" value={tbPriority} onChange={(e) => setTbPriority(e.target.value)}>
-                          <option value="low">Low Priority</option>
-                          <option value="medium">Normal Priority</option>
-                          <option value="high">High Priority</option>
-                          <option value="urgent">Urgent</option>
-                        </select>
-                      </div>
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                        <input type="date" className="cp-input" value={tbDueDate} onChange={(e) => setTbDueDate(e.target.value)} />
-                        <input type="url" className="cp-input" value={tbRefUrl} onChange={(e) => setTbRefUrl(e.target.value)} placeholder="Reference URL (optional)" />
-                      </div>
-                      <textarea rows={3} className="cp-input" value={tbDescription} onChange={(e) => setTbDescription(e.target.value)} placeholder="Task instructions..." />
-                      <button type="submit" className="cp-btn-primary" disabled={tbSubmitting || tbUploading}>
-                        {tbSubmitting ? 'Creating...' : 'Create & Assign Task'}
-                      </button>
-                    </form>
-                  )}
-
-                  {tbQueue.length > 0 && (
-                    <div style={{ background: '#f8fafc', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px', marginTop: 14 }}>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>
-                        Upload &amp; Request Queue ({tbQueue.length})
-                      </div>
-                      {tbQueue.map((q) => (
-                        <div key={q.id} style={{ padding: '6px 0', borderBottom: '1px solid #e5e7eb', fontSize: 12 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                            <strong>{q.title}</strong>
-                            <span style={{ fontWeight: 700, color: q.status === 'done' ? '#15803d' : q.status === 'failed' ? '#dc2626' : '#2563eb' }}>
-                              {q.status === 'uploading' ? `Uploading ${q.pct}%` : q.status === 'creating' ? 'Sending...' : q.status === 'done' ? 'Sent!' : q.error || 'Failed'}
-                            </span>
-                          </div>
-                          {q.fileName && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#6b7280', marginTop: 2 }}>
-                              <span>{q.fileName}</span>
-                              {q.fileSize > 0 && (
-                                <span style={{ background: '#e2e8f0', color: '#334155', padding: '1px 7px', borderRadius: 999, fontSize: 10.5, fontWeight: 700 }}>
-                                  {q.status === 'uploading'
-                                    ? `${formatFileSize((q.fileSize * (q.pct || 0)) / 100)} / ${formatFileSize(q.fileSize)}`
-                                    : formatFileSize(q.fileSize)}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                          {q.status === 'uploading' && (
-                            <div className="cp-deliv-track" style={{ marginTop: 4 }}><div className="cp-deliv-fill" style={{ width: `${q.pct}%` }} /></div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </>
-              )}
-            </section>
-
-            <section className="cp-card" style={{ order: 1 }}>
-              <div className="cp-card-head">
-                <h3>All My Tickets ({tasks.length})</h3>
-                <button
-                  type="button"
-                  className="cp-btn-outline"
-                  disabled={refreshing}
-                  onClick={() => loadPortal(true)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12 }}
-                >
-                  <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
-                  <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
-                </button>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                  {[
-                    { key: 'all', label: `All (${tasks.length})` },
-                    { key: 'todo', label: `Received (${tasks.filter((t) => getTaskClientStatus(t).key === 'todo').length})` },
-                    { key: 'in_progress', label: `In progress (${tasks.filter((t) => getTaskClientStatus(t).key === 'in_progress').length})` },
-                    { key: 'review', label: `Review (${tasks.filter((t) => ['client_review', 'in_review'].includes(getTaskClientStatus(t).key)).length})` },
-                    { key: 'done', label: `Completed (${tasks.filter((t) => getTaskClientStatus(t).key === 'done').length})` },
-                  ].map((f) => (
-                    <button
-                      key={f.key}
-                      type="button"
-                      className={`cp-nav-item ${reqStatusFilter === f.key ? 'is-active' : ''}`}
-                      style={{
-                        padding: '5px 11px',
-                        fontSize: 11.5,
-                        border: reqStatusFilter === f.key ? '1px solid #111827' : '1px solid #e5e7eb',
-                      }}
-                      onClick={() => setReqStatusFilter(f.key)}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <input
-                    type="date"
-                    value={reqDateFilter}
-                    onChange={(e) => setReqDateFilter(e.target.value)}
-                    title="Filter requests by assigned date"
-                    style={{
-                      padding: '5px 9px',
-                      borderRadius: 8,
-                      border: '1px solid #d1d5db',
-                      background: '#ffffff',
-                      color: '#111827',
-                      fontSize: 12,
-                    }}
-                  />
-                  {reqDateFilter && (
-                    <button
-                      type="button"
-                      className="cp-btn-outline"
-                      style={{ padding: '5px 9px', fontSize: 11.5 }}
-                      onClick={() => setReqDateFilter('')}
-                    >
-                      Clear
-                    </button>
-                  )}
-                </div>
-              </div>
-              {(() => {
-                const visibleTasks = tasks.filter((t) => {
-                  if (reqDateFilter && t.created_at) {
-                    const d = new Date(t.created_at)
-                    const localDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-                    if (localDate !== reqDateFilter) return false
-                  } else if (reqDateFilter && !t.created_at) {
-                    return false
-                  }
-                  if (reqStatusFilter === 'all') return true
-                  const k = getTaskClientStatus(t).key
-                  if (reqStatusFilter === 'review') return k === 'client_review' || k === 'in_review'
-                  return k === reqStatusFilter
-                })
-                if (visibleTasks.length === 0) {
-                  return <p style={{ fontSize: 13, color: '#6b7280' }}>No requests in this status.</p>
-                }
-                return visibleTasks.map((t) => {
-                  const step = getTaskStepIndex(t)
-                  const st = getTaskClientStatus(t)
-                  const media = buildTaskMedia(t)
-                  const mgrInfo = getClientFacingManager(t)
-                  return (
-                    <div key={t.id} className="cp-request-row">
-                      <div className="cp-request-top">
-                        <div>
-                          <span className="cp-request-title">#{t.id} · {t.title}</span>
-                          {mgrInfo.name && (
-                            <div style={{ fontSize: 11.5, color: '#6b7280', marginTop: 3 }}>
-                              Assigned to: <strong style={{ color: '#111827' }}>{mgrInfo.name}</strong>
-                              {mgrInfo.dept ? ` · ${mgrInfo.dept}` : ''}
-                              {t.created_at && (
-                                <span style={{ marginLeft: 8, color: '#4b5563' }}>
-                                  · Assigned on{' '}
-                                  <strong>
-                                    {new Date(t.created_at).toLocaleDateString('en-IN', {
-                                      day: '2-digit',
-                                      month: 'short',
-                                      year: 'numeric',
-                                    })}
-                                  </strong>{' '}
-                                  ({new Date(t.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                          <span className="cp-request-status" style={{ color: st.color }}>{st.label}</span>
-                          {Number(t.created_by) === Number(currentUser?.id) && (
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTaskTarget(t)}
-                              title="Delete this task request"
-                              style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                                padding: '3px 8px',
-                                borderRadius: 7,
-                                border: '1px solid #fecaca',
-                                background: '#fef2f2',
-                                color: '#dc2626',
-                                fontSize: 11.5,
-                                fontWeight: 650,
-                                cursor: 'pointer',
-                              }}
-                            >
-                              <Trash2 size={12} />
-                              <span>Delete</span>
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      {media.length > 0 && (
-                        <div style={{ marginBottom: 8 }}>
-                          <TaskAttachmentsBar attachments={media} compact />
-                        </div>
-                      )}
-                      <div className="cp-steps-4">
-                        {['Received', 'In progress', 'Review', 'Done'].map((lbl, idx) => (
-                          <div key={lbl}>
-                            <div className={`cp-step-seg-bar ${step === 4 ? 'is-done' : idx + 1 <= step ? 'is-on' : ''}`} />
-                            <div className="cp-step-seg-lbl">{lbl}</div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )
-                })
-              })()}
-            </section>
-            </div>
-          </div>
-        )}
-
         {/* RAISE TICKETS PAGE */}
         {navTab === 'requests' && (
-          <div className="cp-home-grid" style={{ gridTemplateColumns: 'minmax(0, 1.35fr) minmax(360px, 1fr)', gap: 22 }}>
-            <section className="cp-card">
-              <div className="cp-card-head">
-                <div>
-                  <h3>Raised Tickets Records ({tickets.length})</h3>
-                  <span style={{ fontSize: 12, color: '#6b7280' }}>
-                    Track every ticket raised with assigned client dealer, date &amp; time
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <h1 style={{ margin: 0, fontSize: 24, fontWeight: 750, letterSpacing: '-0.02em', color: '#0f172a' }}>
+                    Raise Tickets
+                  </h1>
+                  <span style={{ fontSize: 11, fontWeight: 750, padding: '3px 10px', borderRadius: 999, background: '#eff6ff', color: '#1d4ed8', border: '1px solid #bfdbfe' }}>
+                    {tickets.length} TICKETS
                   </span>
                 </div>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
+                  Submit support or work tickets directly to your brand&apos;s authorized client dealer
+                </p>
+              </div>
+              <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
                 <button
                   type="button"
-                  className="cp-btn-outline"
-                  disabled={refreshing}
-                  onClick={() => loadPortal(true)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12 }}
+                  onClick={() => setTktStatusFilter((prev) => (prev === 'open' ? 'all' : 'open'))}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    padding: '9px 16px',
+                    borderRadius: 12,
+                    background: '#fef3c7',
+                    color: '#92400e',
+                    border: tktStatusFilter === 'open' ? '2px solid #d97706' : '1px solid #fde68a',
+                    boxShadow: '0 2px 8px rgba(217, 119, 6, 0.1)',
+                    cursor: 'pointer',
+                  }}
                 >
-                  <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
-                  <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+                  <span>Open</span>
+                  <strong style={{ fontSize: 16, fontWeight: 800, color: '#78350f' }}>
+                    {tickets.filter((tk) => tk.status === 'open').length}
+                  </strong>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTktStatusFilter((prev) => (prev === 'in_progress' ? 'all' : 'in_progress'))}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    padding: '9px 16px',
+                    borderRadius: 12,
+                    background: '#eff6ff',
+                    color: '#1d4ed8',
+                    border: tktStatusFilter === 'in_progress' ? '2px solid #2563eb' : '1px solid #bfdbfe',
+                    boxShadow: '0 2px 8px rgba(37, 99, 235, 0.1)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span>In Progress</span>
+                  <strong style={{ fontSize: 16, fontWeight: 800, color: '#1e3a8a' }}>
+                    {tickets.filter((tk) => tk.status === 'in_progress').length}
+                  </strong>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTktStatusFilter((prev) => (prev === 'closed' ? 'all' : 'closed'))}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    fontSize: 13.5,
+                    fontWeight: 700,
+                    padding: '9px 16px',
+                    borderRadius: 12,
+                    background: '#dcfce7',
+                    color: '#166534',
+                    border: tktStatusFilter === 'closed' ? '2px solid #16a34a' : '1px solid #bbf7d0',
+                    boxShadow: '0 2px 8px rgba(22, 163, 74, 0.1)',
+                    cursor: 'pointer',
+                  }}
+                >
+                  <span>Closed</span>
+                  <strong style={{ fontSize: 16, fontWeight: 800, color: '#14532d' }}>
+                    {tickets.filter((tk) => ['resolved', 'closed'].includes(tk.status)).length}
+                  </strong>
                 </button>
               </div>
+            </div>
+
+            <div className="cp-home-grid" style={{ gridTemplateColumns: 'minmax(0, 1.35fr) minmax(380px, 1fr)', gap: 22, alignItems: 'start' }}>
+              <section className="cp-card" style={{ boxShadow: '0 4px 16px rgba(15,23,42,0.03)' }}>
+                <div className="cp-card-head">
+                  <div>
+                    <h3>Raised Tickets Records ({tickets.length})</h3>
+                    <span style={{ fontSize: 12, color: '#6b7280' }}>
+                      Track every ticket raised with assigned client dealer, date &amp; time
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="cp-btn-outline"
+                    disabled={refreshing}
+                    onClick={() => loadPortal(true)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12 }}
+                  >
+                    <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
+                    <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+                  </button>
+                </div>
 
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginBottom: 14 }}>
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
@@ -1716,27 +1817,44 @@ export default function ClientPortal() {
                   const stLabel = tk.status === 'in_progress' ? 'In Progress' : tk.status === 'resolved' || tk.status === 'closed' ? 'Closed' : 'Open'
                   const stColor = tk.status === 'in_progress' ? '#2563eb' : tk.status === 'resolved' || tk.status === 'closed' ? '#15803d' : '#b45309'
                   const stBg = tk.status === 'in_progress' ? '#eff6ff' : tk.status === 'resolved' || tk.status === 'closed' ? '#dcfce7' : '#fef3c7'
+                  const stAccent = tk.status === 'in_progress' ? '#2563eb' : tk.status === 'resolved' || tk.status === 'closed' ? '#16a34a' : '#f59e0b'
                   const clientWords = String(client?.name || '').replace(/[^a-zA-Z0-9\s]/g, ' ').trim().split(/\s+/).filter(Boolean)
                   const fallbackPrefix = clientWords.length >= 2
                     ? clientWords.slice(0, 4).map((w) => w[0].toUpperCase()).join('')
                     : (clientWords[0]?.slice(0, 3).toUpperCase() || 'TKT')
                   const ticketCode = tk.ticket_number || `${fallbackPrefix}-${String(tk.id).padStart(3, '0')}`
+                  const matchedDealer = dealHandlers.find((h) => Number(h.id) === Number(tk.assigned_dealer_id))
+                  const dealerDept =
+                    matchedDealer?.client_departments?.length > 0
+                      ? matchedDealer.client_departments.join(', ')
+                      : tk.assigned_dealer_department
                   return (
-                    <div key={tk.id} className="cp-request-row">
+                    <div
+                      key={tk.id}
+                      className="cp-request-row"
+                      style={{
+                        background: '#ffffff',
+                        borderLeft: `4px solid ${stAccent}`,
+                        boxShadow: '0 2px 8px rgba(15,23,42,0.03)',
+                      }}
+                    >
                       <div className="cp-request-top">
                         <div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                            <span className="cp-request-title">#{ticketCode} · {tk.title}</span>
+                            <span style={{ fontFamily: 'monospace', fontSize: 11.5, fontWeight: 800, padding: '2px 8px', borderRadius: 6, background: '#f1f5f9', color: '#0f172a' }}>
+                              #{ticketCode}
+                            </span>
+                            <span className="cp-request-title">{tk.title}</span>
                             <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: tk.tag === 'concern' ? '#fef2f2' : '#eff6ff', color: tk.tag === 'concern' ? '#dc2626' : '#1d4ed8', textTransform: 'uppercase' }}>
                               {tk.tag === 'concern' ? 'Concern' : 'New Work'}
                             </span>
-                            <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#f1f5f9', color: '#334155' }}>
+                            <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 7px', borderRadius: 999, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#334155' }}>
                               {tk.priority || 'P2'}
                             </span>
                           </div>
-                          <div style={{ fontSize: 11.5, color: '#6b7280', marginTop: 4 }}>
+                          <div style={{ fontSize: 11.5, color: '#6b7280', marginTop: 6 }}>
                             Assigned to: <strong style={{ color: '#111827' }}>{tk.assigned_dealer_name || 'Client Dealer'}</strong>
-                            {tk.assigned_dealer_department ? ` · ${tk.assigned_dealer_department}` : ''}
+                            {dealerDept ? ` · ${dealerDept}` : ''}
                             {tk.created_at && (
                               <span style={{ marginLeft: 8, color: '#4b5563' }}>
                                 · Raised on{' '}
@@ -1748,14 +1866,14 @@ export default function ClientPortal() {
                             )}
                           </div>
                         </div>
-                        <span style={{ padding: '4px 10px', borderRadius: 999, fontSize: 11.5, fontWeight: 700, background: stBg, color: stColor, flexShrink: 0 }}>
+                        <span style={{ padding: '4px 11px', borderRadius: 999, fontSize: 11.5, fontWeight: 700, background: stBg, color: stColor, flexShrink: 0 }}>
                           {stLabel}
                         </span>
                       </div>
                       {tk.description && (
-                        <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5, color: '#374151' }}>
+                        <div style={{ background: '#f8fafc', border: '1px solid #f1f5f9', borderRadius: 9, padding: '9px 12px', fontSize: 12.5, lineHeight: 1.5, color: '#374151' }}>
                           {tk.description}
-                        </p>
+                        </div>
                       )}
                       {(() => {
                         let tktMedia = []
@@ -1778,7 +1896,7 @@ export default function ClientPortal() {
               })()}
             </section>
 
-            <section className="cp-card">
+            <section className="cp-card" style={{ position: 'sticky', top: 20, boxShadow: '0 4px 16px rgba(15,23,42,0.04)' }}>
               <div className="cp-card-head">
                 <div>
                   <h3>Raise a Ticket</h3>
@@ -1810,16 +1928,15 @@ export default function ClientPortal() {
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                         <UploadCloud size={19} color="#2563eb" />
                         <div>
-                          <div style={{ fontSize: 13, fontWeight: 700 }}>Attach Video / Reference File (Background Queue)</div>
-                          <div style={{ fontSize: 11.5, color: '#6b7280' }}>No waiting — submit immediately &amp; video uploads in background</div>
+                          <div style={{ fontSize: 13, fontWeight: 700 }}>Attach Banner / File / Video</div>
+                          <div style={{ fontSize: 11.5, color: '#6b7280' }}>Images, PDFs, Docs, Videos — uploads in background queue</div>
                         </div>
                       </div>
                       <label className="cp-btn-primary" style={{ padding: '8px 14px', fontSize: 12.5, cursor: 'pointer' }}>
-                        <Film size={14} />
-                        <span>{tktPendingFile ? 'Change Video / File' : 'Choose Video / File'}</span>
+                        <Paperclip size={14} />
+                        <span>{tktPendingFile ? 'Change File' : 'Attach Banner / File'}</span>
                         <input
                           type="file"
-                          accept="video/*,image/*,.pdf"
                           style={{ display: 'none' }}
                           onChange={(e) => {
                             const f = e.target.files?.[0]
@@ -1909,46 +2026,104 @@ export default function ClientPortal() {
                       />
                     </div>
 
-                    <button type="submit" className="cp-btn-primary" disabled={tktSubmitting}>
-                      {tktSubmitting ? 'Submitting Ticket...' : 'Submit Ticket'}
+                    <button type="submit" className="cp-btn-ticket-submit" disabled={tktSubmitting}>
+                      <Ticket size={15} />
+                      <span>{tktSubmitting ? 'Submitting Ticket...' : 'Submit Ticket'}</span>
+                      <Send size={14} />
                     </button>
                   </form>
 
-                  {tktQueue.length > 0 && (
-                    <div style={{ background: '#f8fafc', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px', marginTop: 14 }}>
-                      <div style={{ fontSize: 11.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>
-                        Ticket Upload Queue ({tktQueue.length})
-                      </div>
-                      {tktQueue.map((q) => (
-                        <div key={q.id} style={{ padding: '6px 0', borderBottom: '1px solid #e5e7eb', fontSize: 12 }}>
-                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                            <strong>{q.title}</strong>
-                            <span style={{ fontWeight: 700, color: q.status === 'done' ? '#15803d' : q.status === 'failed' ? '#dc2626' : '#2563eb' }}>
-                              {q.status === 'uploading' ? `Uploading ${q.pct}%` : q.status === 'creating' ? 'Sending...' : q.status === 'done' ? 'Sent!' : q.error || 'Failed'}
-                            </span>
+                  {(() => {
+                    const activeQueue = tktQueue.filter((q) => q.status !== 'done')
+                    if (activeQueue.length === 0) return null
+                    return (
+                      <div
+                        style={{
+                          background: '#f8fafc',
+                          border: '1px solid #bfdbfe',
+                          borderRadius: 11,
+                          padding: '10px 12px',
+                          marginTop: 14,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                            <UploadCloud size={14} color="#2563eb" />
+                            <strong style={{ fontSize: 12, color: '#0f172a' }}>
+                              Ticket Queue ({activeQueue.length})
+                            </strong>
                           </div>
-                          {q.fileName && (
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#6b7280', marginTop: 2 }}>
-                              <span>{q.fileName}</span>
-                              {q.fileSize > 0 && (
-                                <span style={{ background: '#e2e8f0', color: '#334155', padding: '1px 7px', borderRadius: 999, fontSize: 10.5, fontWeight: 700 }}>
-                                  {q.status === 'uploading'
-                                    ? `${formatFileSize((q.fileSize * (q.pct || 0)) / 100)} / ${formatFileSize(q.fileSize)}`
-                                    : formatFileSize(q.fileSize)}
-                                </span>
+                          <span style={{ fontSize: 11, color: '#64748b' }}>
+                            Auto-clears once raised
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                          {activeQueue.map((q) => (
+                            <div
+                              key={q.id}
+                              style={{
+                                background: '#ffffff',
+                                border: '1px solid #e2e8f0',
+                                borderRadius: 9,
+                                padding: '8px 10px',
+                                fontSize: 12,
+                              }}
+                            >
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                                <strong style={{ color: '#0f172a' }}>{q.title}</strong>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                  <span
+                                    style={{
+                                      fontWeight: 700,
+                                      fontSize: 11.5,
+                                      color: q.status === 'failed' ? '#dc2626' : '#2563eb',
+                                    }}
+                                  >
+                                    {q.status === 'uploading'
+                                      ? `Uploading ${q.pct}%`
+                                      : q.status === 'creating'
+                                      ? 'Creating ticket...'
+                                      : q.error || 'Failed'}
+                                  </span>
+                                  {q.status === 'failed' && (
+                                    <button
+                                      type="button"
+                                      onClick={() => dismissTicketQueueItem(q.id)}
+                                      title="Dismiss"
+                                      style={{ border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer', padding: 2, display: 'inline-flex' }}
+                                    >
+                                      <X size={13} />
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                              {q.fileName && (
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: '#6b7280', marginTop: 3 }}>
+                                  <span>{q.fileName}</span>
+                                  {q.fileSize > 0 && (
+                                    <span style={{ background: '#e2e8f0', color: '#334155', padding: '1px 6px', borderRadius: 999, fontSize: 10.5, fontWeight: 700 }}>
+                                      {q.status === 'uploading'
+                                        ? `${formatFileSize((q.fileSize * (q.pct || 0)) / 100)} / ${formatFileSize(q.fileSize)}`
+                                        : formatFileSize(q.fileSize)}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
+                              {(q.status === 'uploading' || q.status === 'creating') && (
+                                <div className="cp-deliv-track" style={{ marginTop: 5 }}>
+                                  <div className="cp-deliv-fill" style={{ width: `${q.pct}%` }} />
+                                </div>
                               )}
                             </div>
-                          )}
-                          {q.status === 'uploading' && (
-                            <div className="cp-deliv-track" style={{ marginTop: 4 }}><div className="cp-deliv-fill" style={{ width: `${q.pct}%` }} /></div>
-                          )}
+                          ))}
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      </div>
+                    )
+                  })()}
                 </>
               )}
             </section>
+            </div>
           </div>
         )}
 
@@ -2091,179 +2266,366 @@ export default function ClientPortal() {
 
         {/* SUGGESTIONS PAGE */}
         {navTab === 'suggestions' && (
-          <div className="cp-home-grid" style={{ gridTemplateColumns: 'minmax(0, 1.35fr) minmax(360px, 1fr)', gap: 22 }}>
-            <section className="cp-card">
-              <div className="cp-card-head">
-                <h3>Reference &amp; Suggestion ({suggestions.length})</h3>
-                <button
-                  type="button"
-                  className="cp-btn-outline"
-                  disabled={refreshing}
-                  onClick={() => loadPortal(true)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12 }}
-                >
-                  <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
-                  <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
-                </button>
-              </div>
-              {suggestions.length === 0 ? (
-                <p style={{ margin: 0, fontSize: 13, color: '#6b7280' }}>No suggestions yet. Share an idea or reference video on the right.</p>
-              ) : (
-                suggestions.map((s) => {
-                  let sugMedia = []
-                  if (s.attachments_json) {
-                    try {
-                      const parsed = typeof s.attachments_json === 'string' ? JSON.parse(s.attachments_json) : s.attachments_json
-                      if (Array.isArray(parsed)) sugMedia = parsed
-                    } catch {}
-                  }
-                  const isFromClient = s.source === 'client'
-                  return (
-                    <div key={s.id} className="cp-request-row">
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <strong style={{ fontSize: 14 }}>{s.title}</strong>
-                        <span style={{ fontSize: 11.5, color: '#6b7280' }}>
-                          {isFromClient ? 'Your suggestion' : `from ${s.author_name || 'Ace Team'}`} · {s.stage}
-                        </span>
-                      </div>
-                      {s.description && <p className="cp-suggest-desc" style={{ margin: '4px 0' }}>{s.description}</p>}
-                      {sugMedia.length > 0 && (
-                        <div style={{ margin: '4px 0' }}>
-                          <TaskAttachmentsBar attachments={sugMedia} compact />
-                        </div>
-                      )}
-                      {!isFromClient && (
-                        <div className="cp-btn-row" style={{ marginTop: 4 }}>
-                          <button type="button" className="cp-btn-primary" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => handleSuggestionRespond(s.id, 'approve')}>Approve</button>
-                          <button type="button" className="cp-btn-outline" onClick={() => handleSuggestionRespond(s.id, 'discuss')}>Discuss</button>
-                          <button type="button" className="cp-btn-outline" onClick={() => handleSuggestionRespond(s.id, 'not_now')}>Not now</button>
-                        </div>
-                      )}
-                    </div>
-                  )
-                })
-              )}
-            </section>
-
-            <section className="cp-card">
-              <div className="cp-card-head">
-                <div>
-                  <h3>Share Suggestion / Reference Video</h3>
-                  <span style={{ fontSize: 12, color: '#6b7280' }}>
-                    Upload a reference reel/video &amp; send your idea to the team
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <h1 style={{ margin: 0, fontSize: 24, fontWeight: 750, letterSpacing: '-0.02em', color: '#0f172a' }}>
+                    Reference &amp; Suggestion
+                  </h1>
+                  <span style={{ fontSize: 11, fontWeight: 750, padding: '3px 10px', borderRadius: 999, background: '#eef2ff', color: '#4338ca', border: '1px solid #c7d2fe' }}>
+                    {suggestions.length} ITEMS
                   </span>
                 </div>
+                <p style={{ margin: '4px 0 0', fontSize: 13, color: '#64748b' }}>
+                  Share reference reels, banners, links &amp; creative ideas with your team
+                </p>
               </div>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                <span style={{ fontSize: 12, fontWeight: 700, padding: '5px 11px', borderRadius: 9, background: '#eff6ff', color: '#2563eb' }}>
+                  My Suggestions: {suggestions.filter((s) => s.source === 'client').length}
+                </span>
+                <span style={{ fontSize: 12, fontWeight: 700, padding: '5px 11px', borderRadius: 9, background: '#dcfce7', color: '#15803d' }}>
+                  From Team: {suggestions.filter((s) => s.source !== 'client').length}
+                </span>
+              </div>
+            </div>
 
-              {sugError && (
-                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', padding: '10px 12px', borderRadius: 9, fontSize: 13, marginBottom: 12 }}>
-                  {sugError}
-                </div>
-              )}
-              {sugMsg && (
-                <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#15803d', padding: '10px 12px', borderRadius: 9, fontSize: 13, marginBottom: 12 }}>
-                  {sugMsg}
-                </div>
-              )}
-
-              <div style={{ border: '1.5px dashed #cbd5e1', borderRadius: 12, padding: 14, background: '#f8fafc', marginBottom: 14 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <UploadCloud size={19} color="#2563eb" />
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 700 }}>Attach Video / Reference File (Background Queue)</div>
-                      <div style={{ fontSize: 11.5, color: '#6b7280' }}>No waiting — submit immediately &amp; video uploads in background</div>
-                    </div>
-                  </div>
-                  <label className="cp-btn-primary" style={{ padding: '8px 14px', fontSize: 12.5, cursor: 'pointer' }}>
-                    <Film size={14} />
-                    <span>{sugPendingFile ? 'Change Video / File' : 'Choose Video / File'}</span>
-                    <input
-                      type="file"
-                      accept="video/*,image/*,.pdf"
-                      style={{ display: 'none' }}
-                      onChange={(e) => {
-                        const f = e.target.files?.[0]
-                        if (f) {
-                          setSugError(null)
-                          setSugPendingFile(f)
-                        }
-                        e.target.value = ''
-                      }}
-                    />
-                  </label>
-                </div>
-                {sugPendingFile && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
-                    <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '5px 10px', borderRadius: 7, fontSize: 12, fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                      <Film size={13} />
-                      <span>{sugPendingFile.name} ({formatFileSize(sugPendingFile.size)})</span>
-                      <X size={13} style={{ cursor: 'pointer' }} onClick={() => setSugPendingFile(null)} />
+            <div className="cp-home-grid" style={{ gridTemplateColumns: 'minmax(0, 1.35fr) minmax(380px, 1fr)', gap: 22, alignItems: 'start' }}>
+              <section className="cp-card" style={{ boxShadow: '0 4px 16px rgba(15,23,42,0.03)' }}>
+                <div className="cp-card-head">
+                  <div>
+                    <h3>Submitted Suggestions &amp; References ({suggestions.length})</h3>
+                    <span style={{ fontSize: 12, color: '#6b7280' }}>
+                      Every reference video, banner, link &amp; idea recorded here
                     </span>
                   </div>
-                )}
-              </div>
+                  <button
+                    type="button"
+                    className="cp-btn-outline"
+                    disabled={refreshing}
+                    onClick={() => loadPortal(true)}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '6px 12px', fontSize: 12 }}
+                  >
+                    <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
+                    <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+                  </button>
+                </div>
 
-              <form onSubmit={handleSuggestionSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <input
-                  type="text"
-                  className="cp-input"
-                  value={sugTitle}
-                  onChange={(e) => setSugTitle(e.target.value)}
-                  placeholder="Suggestion title (e.g. Behind-the-scenes packaging reel)"
-                  required
-                />
-                <select className="cp-input" value={sugCategory} onChange={(e) => setSugCategory(e.target.value)}>
-                  <option value="Reel / Video">Reel / Video</option>
-                  <option value="Post / Graphic">Post / Graphic</option>
-                  <option value="Website">Website</option>
-                  <option value="Campaign">Campaign</option>
-                </select>
-                <textarea
-                  rows={3}
-                  className="cp-input"
-                  value={sugDesc}
-                  onChange={(e) => setSugDesc(e.target.value)}
-                  placeholder="Describe your idea or what you liked in the reference video..."
-                />
-                <button type="submit" className="cp-btn-primary">
-                  Submit Suggestion
-                </button>
-              </form>
-
-              {sugQueue.length > 0 && (
-                <div style={{ background: '#f8fafc', border: '1px solid #e5e7eb', borderRadius: 10, padding: '10px 12px', marginTop: 14 }}>
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: '#4b5563', marginBottom: 6 }}>
-                    Suggestion Upload Queue ({sugQueue.length})
-                  </div>
-                  {sugQueue.map((q) => (
-                    <div key={q.id} style={{ padding: '6px 0', borderBottom: '1px solid #e5e7eb', fontSize: 12 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <strong>{q.title}</strong>
-                        <span style={{ fontWeight: 700, color: q.status === 'done' ? '#15803d' : q.status === 'failed' ? '#dc2626' : '#2563eb' }}>
-                          {q.status === 'uploading' ? `Uploading ${q.pct}%` : q.status === 'creating' ? 'Sending...' : q.status === 'done' ? 'Sent!' : q.error || 'Failed'}
-                        </span>
-                      </div>
-                      {q.fileName && (
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11.5, color: '#6b7280', marginTop: 2 }}>
-                          <span>{q.fileName}</span>
-                          {q.fileSize > 0 && (
-                            <span style={{ background: '#e2e8f0', color: '#334155', padding: '1px 7px', borderRadius: 999, fontSize: 10.5, fontWeight: 700 }}>
-                              {q.status === 'uploading'
-                                ? `${formatFileSize((q.fileSize * (q.pct || 0)) / 100)} / ${formatFileSize(q.fileSize)}`
-                                : formatFileSize(q.fileSize)}
-                            </span>
-                          )}
-                        </div>
-                      )}
-                      {q.status === 'uploading' && (
-                        <div className="cp-deliv-track" style={{ marginTop: 4 }}><div className="cp-deliv-fill" style={{ width: `${q.pct}%` }} /></div>
-                      )}
-                    </div>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
+                  {[
+                    { key: 'all', label: `All (${suggestions.length})` },
+                    { key: 'client', label: `My Suggestions (${suggestions.filter((s) => s.source === 'client').length})` },
+                    { key: 'agency', label: `From Ace Team (${suggestions.filter((s) => s.source !== 'client').length})` },
+                  ].map((f) => (
+                    <button
+                      key={f.key}
+                      type="button"
+                      className={`cp-nav-item ${sugFilter === f.key ? 'is-active' : ''}`}
+                      style={{
+                        padding: '5px 11px',
+                        fontSize: 11.5,
+                        border: sugFilter === f.key ? '1px solid #111827' : '1px solid #e5e7eb',
+                      }}
+                      onClick={() => setSugFilter(f.key)}
+                    >
+                      {f.label}
+                    </button>
                   ))}
                 </div>
-              )}
-            </section>
+
+                {(() => {
+                  const visibleSuggestions = suggestions.filter((s) => {
+                    if (sugFilter === 'client') return s.source === 'client'
+                    if (sugFilter === 'agency') return s.source !== 'client'
+                    return true
+                  })
+                  if (visibleSuggestions.length === 0) {
+                    return (
+                      <p style={{ margin: 0, fontSize: 13, color: '#6b7280' }}>
+                        No suggestions yet. Share an idea, reference link, or file on the right.
+                      </p>
+                    )
+                  }
+                  return visibleSuggestions.map((s) => {
+                    let sugMedia = []
+                    if (s.attachments_json) {
+                      try {
+                        const parsed = typeof s.attachments_json === 'string' ? JSON.parse(s.attachments_json) : s.attachments_json
+                        if (Array.isArray(parsed)) sugMedia = parsed
+                      } catch {}
+                    }
+                    const isFromClient = s.source === 'client'
+                    const accent = isFromClient ? '#4f46e5' : '#10b981'
+                    return (
+                      <div
+                        key={s.id}
+                        className="cp-request-row"
+                        style={{
+                          background: '#ffffff',
+                          borderLeft: `4px solid ${accent}`,
+                          boxShadow: '0 2px 8px rgba(15,23,42,0.03)',
+                        }}
+                      >
+                        <div className="cp-request-top">
+                          <div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                              <strong style={{ fontSize: 14, color: '#0f172a' }}>{s.title}</strong>
+                              {s.category && (
+                                <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: '#eef2ff', color: '#4338ca' }}>
+                                  {s.category}
+                                </span>
+                              )}
+                              <span style={{ fontSize: 10.5, fontWeight: 700, padding: '2px 8px', borderRadius: 999, background: isFromClient ? '#f0fdf4' : '#eff6ff', color: isFromClient ? '#15803d' : '#1d4ed8' }}>
+                                {isFromClient ? 'Your Suggestion' : `From ${s.author_name || 'Ace Team'}`}
+                              </span>
+                            </div>
+                            {s.created_at && (
+                              <div style={{ fontSize: 11.5, color: '#6b7280', marginTop: 4 }}>
+                                Shared on{' '}
+                                <strong>
+                                  {new Date(s.created_at).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}
+                                </strong>{' '}
+                                ({new Date(s.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })})
+                              </div>
+                            )}
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                            <span style={{ fontSize: 11, fontWeight: 700, padding: '3px 9px', borderRadius: 999, background: '#f8fafc', border: '1px solid #e2e8f0', color: '#334155', textTransform: 'capitalize' }}>
+                              {String(s.stage || 'new').replace('_', ' ')}
+                            </span>
+                          </div>
+                        </div>
+
+                        {s.description && (
+                          <div style={{ background: '#f8fafc', border: '1px solid #f1f5f9', borderRadius: 9, padding: '9px 12px', fontSize: 12.5, lineHeight: 1.5, color: '#374151', marginTop: 4 }}>
+                            {s.description}
+                          </div>
+                        )}
+
+                        {s.reference_url && (
+                          <div style={{ marginTop: 4 }}>
+                            <a
+                              href={s.reference_url.startsWith('http') ? s.reference_url : `https://${s.reference_url}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                padding: '5px 11px',
+                                borderRadius: 8,
+                                background: '#eff6ff',
+                                border: '1px solid #bfdbfe',
+                                color: '#1d4ed8',
+                                fontSize: 12,
+                                fontWeight: 650,
+                                textDecoration: 'none',
+                              }}
+                            >
+                              <Link2 size={13} />
+                              <span style={{ maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {s.reference_url}
+                              </span>
+                              <ExternalLink size={12} />
+                            </a>
+                          </div>
+                        )}
+
+                        {sugMedia.length > 0 && (
+                          <div style={{ marginTop: 4 }}>
+                            <TaskAttachmentsBar attachments={sugMedia} compact />
+                          </div>
+                        )}
+
+                        {!isFromClient && (
+                          <div className="cp-btn-row" style={{ marginTop: 4 }}>
+                            <button type="button" className="cp-btn-primary" style={{ padding: '6px 12px', fontSize: 12 }} onClick={() => handleSuggestionRespond(s.id, 'approve')}>Approve</button>
+                            <button type="button" className="cp-btn-outline" onClick={() => handleSuggestionRespond(s.id, 'discuss')}>Discuss</button>
+                            <button type="button" className="cp-btn-outline" onClick={() => handleSuggestionRespond(s.id, 'not_now')}>Not now</button>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })
+                })()}
+              </section>
+
+              <section className="cp-card" style={{ position: 'sticky', top: 20, boxShadow: '0 4px 16px rgba(15,23,42,0.04)' }}>
+                <div className="cp-card-head">
+                  <div>
+                    <h3>Share Suggestion / Reference Video</h3>
+                    <span style={{ fontSize: 12, color: '#6b7280' }}>
+                      Upload a reference reel/banner or paste a URL link for your team
+                    </span>
+                  </div>
+                </div>
+
+                {sugError && (
+                  <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', padding: '10px 12px', borderRadius: 9, fontSize: 13, marginBottom: 12 }}>
+                    {sugError}
+                  </div>
+                )}
+                {sugMsg && (
+                  <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#15803d', padding: '10px 12px', borderRadius: 9, fontSize: 13, marginBottom: 12 }}>
+                    {sugMsg}
+                  </div>
+                )}
+
+                <div style={{ border: '1.5px dashed #cbd5e1', borderRadius: 12, padding: 14, background: '#f8fafc', marginBottom: 14 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                      <UploadCloud size={19} color="#2563eb" />
+                      <div>
+                        <div style={{ fontSize: 13, fontWeight: 700 }}>Attach Banner / File / Video</div>
+                        <div style={{ fontSize: 11.5, color: '#6b7280' }}>Images, PDFs, Docs, Videos — uploads in background queue</div>
+                      </div>
+                    </div>
+                    <label className="cp-btn-primary" style={{ padding: '8px 14px', fontSize: 12.5, cursor: 'pointer' }}>
+                      <Paperclip size={14} />
+                      <span>{sugPendingFile ? 'Change File' : 'Attach Banner / File'}</span>
+                      <input
+                        type="file"
+                        style={{ display: 'none' }}
+                        onChange={(e) => {
+                          const f = e.target.files?.[0]
+                          if (f) {
+                            setSugError(null)
+                            setSugPendingFile(f)
+                          }
+                          e.target.value = ''
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {sugPendingFile && (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
+                      <span style={{ background: '#eff6ff', color: '#1d4ed8', padding: '5px 10px', borderRadius: 7, fontSize: 12, fontWeight: 650, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Film size={13} />
+                        <span>{sugPendingFile.name} ({formatFileSize(sugPendingFile.size)})</span>
+                        <X size={13} style={{ cursor: 'pointer' }} onClick={() => setSugPendingFile(null)} />
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <form onSubmit={handleSuggestionSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 5, color: '#374151' }}>
+                      Suggestion Title *
+                    </label>
+                    <input
+                      type="text"
+                      className="cp-input"
+                      value={sugTitle}
+                      onChange={(e) => setSugTitle(e.target.value)}
+                      placeholder="e.g. Behind-the-scenes packaging reel"
+                      required
+                    />
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 5, color: '#374151' }}>
+                        Category
+                      </label>
+                      <select className="cp-input" value={sugCategory} onChange={(e) => setSugCategory(e.target.value)}>
+                        <option value="Reel / Video">Reel / Video</option>
+                        <option value="Post / Graphic">Post / Graphic</option>
+                        <option value="Website">Website</option>
+                        <option value="Campaign">Campaign</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 5, color: '#374151' }}>
+                        Reference URL (optional)
+                      </label>
+                      <input
+                        type="url"
+                        className="cp-input"
+                        value={sugRefUrl}
+                        onChange={(e) => setSugRefUrl(e.target.value)}
+                        placeholder="https://instagram.com/reel/..."
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 5, color: '#374151' }}>
+                      Idea / Notes
+                    </label>
+                    <textarea
+                      rows={3}
+                      className="cp-input"
+                      value={sugDesc}
+                      onChange={(e) => setSugDesc(e.target.value)}
+                      placeholder="Describe your idea or what you liked in the reference video/link..."
+                    />
+                  </div>
+
+                  <button type="submit" className="cp-btn-ticket-submit">
+                    <Sparkles size={15} />
+                    <span>Submit Suggestion</span>
+                    <Send size={14} />
+                  </button>
+                </form>
+
+                {(() => {
+                  const activeSugQueue = sugQueue.filter((q) => q.status !== 'done')
+                  if (activeSugQueue.length === 0) return null
+                  return (
+                    <div style={{ background: '#f8fafc', border: '1px solid #bfdbfe', borderRadius: 11, padding: '10px 12px', marginTop: 14 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          <UploadCloud size={14} color="#2563eb" />
+                          <strong style={{ fontSize: 12, color: '#0f172a' }}>Suggestion Queue ({activeSugQueue.length})</strong>
+                        </div>
+                        <span style={{ fontSize: 11, color: '#64748b' }}>Auto-clears once sent</span>
+                      </div>
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                        {activeSugQueue.map((q) => (
+                          <div key={q.id} style={{ background: '#ffffff', border: '1px solid #e2e8f0', borderRadius: 9, padding: '8px 10px', fontSize: 12 }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                              <strong style={{ color: '#0f172a' }}>{q.title}</strong>
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                                <span style={{ fontWeight: 700, fontSize: 11.5, color: q.status === 'failed' ? '#dc2626' : '#2563eb' }}>
+                                  {q.status === 'uploading' ? `Uploading ${q.pct}%` : q.status === 'creating' ? 'Sending...' : q.error || 'Failed'}
+                                </span>
+                                {q.status === 'failed' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => dismissSuggestionQueueItem(q.id)}
+                                    title="Dismiss"
+                                    style={{ border: 'none', background: 'transparent', color: '#94a3b8', cursor: 'pointer', padding: 2, display: 'inline-flex' }}
+                                  >
+                                    <X size={13} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                            {q.fileName && (
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 11, color: '#6b7280', marginTop: 3 }}>
+                                <span>{q.fileName}</span>
+                                {q.fileSize > 0 && (
+                                  <span style={{ background: '#e2e8f0', color: '#334155', padding: '1px 6px', borderRadius: 999, fontSize: 10.5, fontWeight: 700 }}>
+                                    {q.status === 'uploading'
+                                      ? `${formatFileSize((q.fileSize * (q.pct || 0)) / 100)} / ${formatFileSize(q.fileSize)}`
+                                      : formatFileSize(q.fileSize)}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                            {(q.status === 'uploading' || q.status === 'creating') && (
+                              <div className="cp-deliv-track" style={{ marginTop: 5 }}><div className="cp-deliv-fill" style={{ width: `${q.pct}%` }} /></div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )
+                })()}
+              </section>
+            </div>
           </div>
         )}
 
@@ -2325,123 +2687,710 @@ export default function ClientPortal() {
           </section>
         )}
 
-        {/* REPORTS & CHAT PAGE */}
-        {(navTab === 'reports' || navTab === 'chat') && (
-          <div className="cp-home-grid">
-            <section className="cp-card">
-              <div className="cp-card-head" style={{ flexWrap: 'wrap', gap: 10 }}>
-                <div>
-                  <h3>Direct Agency Chat</h3>
-                  <span style={{ fontSize: 12, color: '#6b7280' }}>
-                    Choose a department manager to discuss their work
-                  </span>
+        {navTab === 'chat' && (
+          <section className="cp-card cp-chat-workspace">
+            <div className="cp-chat-workspace-head">
+              <div>
+                <div className="cp-chat-title-row">
+                  <span className="cp-chat-title-icon"><MessageCircle size={17} /></span>
+                  <h3>Client dealer chat</h3>
+                  <span className="cp-chat-live-pill"><span /> Private &amp; direct</span>
                 </div>
+                <p>Chat directly with dealers assigned to your account.</p>
               </div>
-              {dealHandlers.length > 0 && (
-                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 12 }}>
-                  {dealHandlers.map((mgr) => {
-                    const depts = Array.isArray(mgr.client_departments) && mgr.client_departments.length > 0
-                      ? mgr.client_departments.join(', ')
-                      : (mgr.department || 'Manager')
-                    const active = String(selectedChatManagerId) === String(mgr.id)
-                    return (
-                      <button
-                        key={mgr.id}
-                        type="button"
-                        onClick={() => setSelectedChatManagerId(String(mgr.id))}
-                        style={{
-                          padding: '6px 12px',
-                          borderRadius: 9,
-                          border: `1px solid ${active ? '#111827' : '#d1d5db'}`,
-                          background: active ? '#111827' : '#ffffff',
-                          color: active ? '#ffffff' : '#111827',
-                          fontSize: 12,
-                          fontWeight: 650,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {mgr.name} · {depts}
-                      </button>
-                    )
-                  })}
-                  <button
-                    type="button"
-                    onClick={() => setSelectedChatManagerId('all')}
-                    style={{
-                      padding: '6px 12px',
-                      borderRadius: 9,
-                      border: `1px solid ${selectedChatManagerId === 'all' ? '#111827' : '#d1d5db'}`,
-                      background: selectedChatManagerId === 'all' ? '#111827' : '#ffffff',
-                      color: selectedChatManagerId === 'all' ? '#ffffff' : '#111827',
-                      fontSize: 12,
-                      fontWeight: 650,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    All
-                  </button>
-                </div>
-              )}
-              <div className="cp-chat-list">
-                {(() => {
-                  const activeMgr = dealHandlers.find((m) => String(m.id) === String(selectedChatManagerId))
-                  const threadMsgs =
-                    !selectedChatManagerId || selectedChatManagerId === 'all'
-                      ? messages
-                      : messages.filter(
-                          (m) =>
-                            Number(m.sender_id) === Number(selectedChatManagerId) ||
-                            Number(m.recipient_user_id) === Number(selectedChatManagerId) ||
-                            (!m.recipient_user_id && Number(m.sender_id) === Number(currentUser?.id))
-                        )
-                  if (threadMsgs.length === 0) {
-                    return (
-                      <p style={{ fontSize: 13, color: '#6b7280' }}>
-                        {activeMgr
-                          ? `Start a conversation with ${activeMgr.name} (${activeMgr.client_departments?.join(', ') || activeMgr.department || 'Manager'}).`
-                          : 'Start a conversation with your account team.'}
-                      </p>
-                    )
-                  }
-                  return threadMsgs.map((m) => (
-                    <div key={m.id} className={`cp-msg ${Number(m.sender_id) === Number(currentUser?.id) ? 'mine' : 'agency'}`}>
-                      <div className="cp-msg-meta">
-                        {m.sender_name}
-                        {m.recipient_name ? ` → ${m.recipient_name}` : ''}
-                      </div>
-                      <div>{m.message_text}</div>
-                    </div>
-                  ))
-                })()}
-              </div>
-              <form className="cp-chat-form" onSubmit={handleSendMessage}>
-                <input type="text" className="cp-input" value={chatInput} onChange={(e) => setChatInput(e.target.value)} placeholder="Write a message..." />
-                <button type="submit" className="cp-btn-primary" disabled={sending || !chatInput.trim()}>
-                  <Send size={13} />
-                  <span>Send</span>
-                </button>
-              </form>
-            </section>
+              <button
+                type="button"
+                className="cp-chat-refresh"
+                onClick={() => loadPortal(true)}
+                disabled={refreshing}
+                title="Refresh conversations"
+              >
+                <RefreshCw size={14} className={refreshing ? 'cp-spin' : ''} />
+                <span>Refresh</span>
+              </button>
+            </div>
 
-            <section className="cp-card">
-              <div className="cp-card-head">
-                <h3>{monthLabel} Performance Report</h3>
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                {deliverableCards.map((c) => (
-                  <div key={c.key} style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, paddingBottom: 8, borderBottom: '1px solid #f1f5f9' }}>
-                    <span>{c.label}</span>
-                    <strong>{c.completed} / {c.target} ({c.pct}%)</strong>
+            <div className="cp-chat-layout">
+              <aside className="cp-chat-contacts">
+                <div className="cp-chat-contacts-head">
+                  <strong>Assigned dealers</strong>
+                  <span>{dealHandlers.length}</span>
+                </div>
+                <label className="cp-chat-search">
+                  <Search size={15} />
+                  <input
+                    type="search"
+                    value={chatSearch}
+                    onChange={(event) => setChatSearch(event.target.value)}
+                    placeholder="Search dealers"
+                    aria-label="Search assigned dealers"
+                  />
+                </label>
+
+                {filteredChatDealers.length > 0 ? (
+                  <div className="cp-chat-contact-list">
+                    {filteredChatDealers.map((dealer) => {
+                      const dealerId = String(dealer.id)
+                      const unread = chatUnreadCounts[dealerId] || 0
+                      const departments = Array.isArray(dealer.client_departments) && dealer.client_departments.length > 0
+                        ? dealer.client_departments.join(', ')
+                        : (dealer.department || 'Client dealer')
+                      const active = selectedChatManagerId === dealerId
+                      const initials = String(dealer.name || 'D')
+                        .trim()
+                        .split(/\s+/)
+                        .map((part) => part[0])
+                        .join('')
+                        .slice(0, 2)
+                        .toUpperCase()
+                      const lastMessage = messages
+                        .filter((message) =>
+                          Number(message.sender_id) === Number(dealer.id) ||
+                          Number(message.recipient_user_id) === Number(dealer.id) ||
+                          (Array.isArray(message.mentions) &&
+                            message.mentions.some((mention) => Number(mention.id) === Number(dealer.id)))
+                        )
+                        .slice(-1)[0]
+                      return (
+                        <button
+                          key={dealer.id}
+                          type="button"
+                          className={`cp-chat-contact ${active ? 'is-active' : ''}`}
+                          onClick={() => {
+                            setChatError('')
+                            setSelectedChatManagerId(dealerId)
+                          }}
+                          aria-current={active ? 'page' : undefined}
+                        >
+                          <span className="cp-chat-avatar">{initials}</span>
+                          <span className="cp-chat-contact-copy">
+                            <span className="cp-chat-contact-name">{dealer.name}</span>
+                            <span className="cp-chat-contact-dept">{departments}</span>
+                            <span className="cp-chat-contact-preview">
+                              {(lastMessage?.message_text && lastMessage.message_text.trim() !== 'Shared media')
+                                ? lastMessage.message_text
+                                : lastMessage?.attachments?.length
+                                ? (isChatVideo(lastMessage.attachments[0]) ? 'Video' : 'Media')
+                                : 'Start a conversation'}
+                            </span>
+                          </span>
+                          {unread > 0 && (
+                            <span className="cp-chat-unread-badge" aria-label={`${unread} unread messages`}>
+                              {unread > 99 ? '99+' : unread}
+                            </span>
+                          )}
+                        </button>
+                      )
+                    })}
                   </div>
-                ))}
-                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, paddingTop: 4 }}>
-                  <span>Overall Completion</span>
-                  <strong style={{ color: '#2563eb' }}>{overallDelivPct}%</strong>
+                ) : (
+                  <div className="cp-chat-contacts-empty">
+                    <Users size={20} />
+                    <p>{dealHandlers.length ? 'No dealers match your search.' : 'No client dealer is assigned yet.'}</p>
+                  </div>
+                )}
+              </aside>
+
+              <div className="cp-chat-conversation">
+                {activeChatDealer ? (
+                  <>
+                    <header className="cp-chat-conversation-head">
+                      <span className="cp-chat-avatar cp-chat-avatar-large">
+                        {String(activeChatDealer.name || 'D')
+                          .trim()
+                          .split(/\s+/)
+                          .map((part) => part[0])
+                          .join('')
+                          .slice(0, 2)
+                          .toUpperCase()}
+                      </span>
+                      <div>
+                        <h4>{activeChatDealer.name}</h4>
+                        <span>
+                          {Array.isArray(activeChatDealer.client_departments) && activeChatDealer.client_departments.length > 0
+                            ? activeChatDealer.client_departments.join(', ')
+                            : (activeChatDealer.department || 'Assigned client dealer')}
+                        </span>
+                      </div>
+                      <span className="cp-chat-authorized"><span /> Assigned dealer</span>
+                    </header>
+
+                    <div className="cp-chat-thread" aria-live="polite">
+                      {selectedThreadMessages.length === 0 ? (
+                        <div className="cp-chat-empty-thread">
+                          <span><MessageCircle size={23} /></span>
+                          <strong>Your conversation starts here</strong>
+                          <p>Send a message to {activeChatDealer.name}. Only your assigned client dealers are available here.</p>
+                        </div>
+                      ) : (
+                        selectedThreadMessages.map((message) => {
+                          const isMine = Number(message.sender_id) === Number(currentUser?.id)
+                          const media = Array.isArray(message.attachments) ? message.attachments : []
+                          const hasVideo = media.some(isChatVideo)
+                          const timestamp = message.created_at
+                            ? new Date(message.created_at).toLocaleString([], {
+                                month: 'short',
+                                day: 'numeric',
+                                hour: 'numeric',
+                                minute: '2-digit',
+                              })
+                            : ''
+                          return (
+                            <div
+                              key={message.id}
+                              className={`cp-chat-message-row ${isMine ? 'is-mine' : 'is-theirs'}`}
+                            >
+                              <div className={`cp-chat-message ${isMine ? 'is-mine' : 'is-theirs'}${hasVideo ? ' has-video' : ''}`}>
+                                {!isMine && <span className="cp-chat-message-author">{message.sender_name || activeChatDealer.name}</span>}
+                                {message.message_text && !(media.length > 0 && message.message_text.trim() === 'Shared media') && (
+                                  <p>{renderChatText(message.message_text, isMine)}</p>
+                                )}
+                                {media.length > 0 && (
+                                  <div className="cp-chat-media-grid">
+                                    {media.map((attachment, mediaIndex) => {
+                                      const src = getChatAttachmentSource(attachment)
+                                      const name = attachment.originalName || attachment.filename || 'Chat media'
+                                      const sizeLabel = formatFileSize(attachment.size || attachment.fileSize || attachment.file_size_bytes)
+                                      if (attachment.status === 'uploading' || attachment.status === 'failed') {
+                                        const job = chatUploadJobs.find((item) => item.uploadId === attachment.uploadId)
+                                        const progressText = attachment.status === 'failed'
+                                          ? 'Could not send file'
+                                          : isMine && job?.status === 'uploading'
+                                          ? `Sending ${job.pct}%`
+                                          : isMine
+                                          ? 'Sending file…'
+                                          : 'File is being sent…'
+                                        return (
+                                          <div className="cp-chat-pending-media" key={`${message.id}-${mediaIndex}`}>
+                                            {isChatVideo(attachment) ? <Film size={16} /> : <ImageIcon size={16} />}
+                                            <div>
+                                              <strong>{name}</strong>
+                                              {sizeLabel && <small>{sizeLabel}</small>}
+                                              <span>{progressText}</span>
+                                              {isMine && attachment.status === 'uploading' && job?.status === 'uploading' && (
+                                                <i className="cp-chat-send-progress" aria-label={`Sending ${job.pct}%`}>
+                                                  <b style={{ width: `${job.pct}%` }} />
+                                                </i>
+                                              )}
+                                            </div>
+                                            {isMine && attachment.status === 'failed' && job && (
+                                              <button type="button" onClick={() => retryChatAttachment(job.uploadId)}>
+                                                Retry
+                                              </button>
+                                            )}
+                                          </div>
+                                        )
+                                      }
+                                      if (!src) return null
+                                      return (
+                                        <div className="cp-chat-media-item" key={`${message.id}-${mediaIndex}`}>
+                                          {isChatVideo(attachment) ? (
+                                            <ChatVideoPlayer attachment={attachment} src={src} name={name} />
+                                          ) : isChatImage(attachment) ? (
+                                            <img src={src} alt={name} loading="lazy" />
+                                          ) : (
+                                            <a href={src} target="_blank" rel="noreferrer">{name}</a>
+                                          )}
+                                          <div className="cp-chat-media-actions">
+                                            <span>{name}{sizeLabel ? ` · ${sizeLabel}` : ''}</span>
+                                            <button
+                                              type="button"
+                                              onClick={() => downloadChatAttachment(attachment, `${message.id}-${mediaIndex}`)}
+                                              disabled={Boolean(chatDownloadState)}
+                                              aria-label={`Download ${name}`}
+                                            >
+                                              <Download size={13} />
+                                              {chatDownloadState?.key === `${message.id}-${mediaIndex}`
+                                                ? `${chatDownloadState.pct}%`
+                                                : 'Download'}
+                                            </button>
+                                          </div>
+                                        </div>
+                                      )
+                                    })}
+                                  </div>
+                                )}
+                                {timestamp && <time>{timestamp}</time>}
+                              </div>
+                            </div>
+                          )
+                        })
+                      )}
+                      <div ref={chatMessagesEndRef} />
+                    </div>
+
+                    <form className="cp-chat-composer" onSubmit={handleSendMessage}>
+                      {chatError && <p className="cp-chat-error" role="alert">{chatError}</p>}
+                      {chatMentionCandidates.length > 0 && (
+                        <div className="cp-chat-mention-popover">
+                          {chatMentionCandidates.map((dealer) => (
+                            <button
+                              key={dealer.id}
+                              type="button"
+                              onClick={() => insertChatMention(dealer)}
+                            >
+                              <AtSign size={13} />
+                              <span>{dealer.name}</span>
+                              <small>{dealer.department || dealer.client_departments?.join(', ') || 'Client dealer'}</small>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {chatMentions.length > 0 && (
+                        <div className="cp-chat-mention-chips">
+                          {chatMentions.map((mention) => (
+                            <span key={mention.id}>
+                              <AtSign size={11} /> {mention.name}
+                              <button
+                                type="button"
+                                onClick={() => setChatMentions((prev) => prev.filter((item) => item.id !== mention.id))}
+                                aria-label={`Remove mention for ${mention.name}`}
+                              >
+                                <X size={12} />
+                              </button>
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      {chatAttachments.length > 0 && (
+                        <div className="cp-chat-staged-media">
+                          {chatAttachments.map((item, index) => (
+                            <div key={`${item.file.name}-${index}`} className="cp-chat-staged-file">
+                              {getChatMediaMimeType(item.file).startsWith('video/') ? <Film size={15} /> : <ImageIcon size={15} />}
+                              <span title={item.file.name}>{item.file.name}</span>
+                              <small>{formatFileSize(item.file.size)}</small>
+                              <button
+                                type="button"
+                                onClick={() => setChatAttachments((prev) => prev.filter((_, itemIndex) => itemIndex !== index))}
+                                disabled={sending}
+                                aria-label={`Remove ${item.file.name}`}
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      {activeChatUploads.length > 0 && (
+                        <div className="cp-chat-background-uploads" role="status">
+                          {activeChatUploads.map((job) => (
+                            <div key={job.uploadId} className={job.status === 'failed' ? 'is-failed' : ''}>
+                              <span>
+                                {job.status === 'failed'
+                                  ? `Could not send: ${job.file.name}`
+                                  : job.status === 'queued'
+                                  ? `Waiting to send: ${job.file.name}`
+                                  : `Sending ${job.file.name}`}
+                              </span>
+                              {job.status === 'failed' ? (
+                                <button type="button" onClick={() => retryChatAttachment(job.uploadId)}>Retry</button>
+                              ) : (
+                                <strong>{job.status === 'queued' ? 'Queued' : `${job.pct}%`}</strong>
+                              )}
+                              {job.status === 'uploading' && (
+                                <i><b style={{ width: `${job.pct}%` }} /></i>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <input
+                        ref={chatFileInputRef}
+                        type="file"
+                        accept="image/*,video/*"
+                        multiple
+                        hidden
+                        onChange={handleChatFileSelect}
+                      />
+                      <div className="cp-chat-composer-row">
+                        <button
+                          type="button"
+                          className="cp-chat-tool-button"
+                          onClick={() => chatFileInputRef.current?.click()}
+                          disabled={sending || chatAttachments.length >= 10}
+                          title="Attach images or videos"
+                          aria-label="Attach images or videos"
+                        >
+                          <Paperclip size={17} />
+                        </button>
+                        <textarea
+                          rows={2}
+                          value={chatInput}
+                          onChange={handleChatInputChange}
+                          onKeyDown={(event) => {
+                            if (event.key !== 'Enter' || event.shiftKey) return
+                            event.preventDefault()
+                            if (chatMentionQuery !== null && chatMentionCandidates.length > 0) {
+                              insertChatMention(chatMentionCandidates[0])
+                            } else {
+                              handleSendMessage(event)
+                            }
+                          }}
+                          aria-label={`Message ${activeChatDealer.name}`}
+                          maxLength={5000}
+                          disabled={sending}
+                        />
+                        <button
+                          type="submit"
+                          disabled={sending || (!chatInput.trim() && chatAttachments.length === 0)}
+                        >
+                          <Send size={15} />
+                          <span>{sending ? 'Sending' : 'Send'}</span>
+                        </button>
+                      </div>
+                      <span className="cp-chat-composer-note">
+                        Images and videos upload securely to CRM Drive. Shift + Enter for a new line.
+                      </span>
+                    </form>
+                  </>
+                ) : (
+                  <div className="cp-chat-no-dealer">
+                    <span><MessageCircle size={26} /></span>
+                    <strong>No dealer chat available</strong>
+                    <p>Your account team will appear here once a client dealer is assigned.</p>
+                  </div>
+                )}
+              </div>
+            </div>
+          </section>
+        )}
+
+        {navTab === 'reports' && (() => {
+          const year = reportMonth.getFullYear()
+          const monthIdx = reportMonth.getMonth()
+          const reportMonthLabel = reportMonth.toLocaleString('en-US', { month: 'long', year: 'numeric' })
+          const firstDayOfWeek = new Date(year, monthIdx, 1).getDay()
+          const daysInMonth = new Date(year, monthIdx + 1, 0).getDate()
+          const todayObj = new Date()
+          const todayKey = `${todayObj.getFullYear()}-${String(todayObj.getMonth() + 1).padStart(2, '0')}-${String(todayObj.getDate()).padStart(2, '0')}`
+
+          const toDateKey = (val) => {
+            if (!val) return null
+            const d = new Date(val)
+            if (Number.isNaN(d.getTime())) return null
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+          }
+
+          const calendarMap = {}
+          const pushItem = (dateKey, item) => {
+            if (!dateKey) return
+            if (!calendarMap[dateKey]) calendarMap[dateKey] = []
+            calendarMap[dateKey].push(item)
+          }
+
+          tasks.forEach((t) => {
+            const dk = toDateKey(t.due_date || t.scheduled_date || t.created_at)
+            const step = getTaskStepIndex(t)
+            const st = getTaskClientStatus(t)
+            const mgr = getClientFacingManager(t)
+            pushItem(dk, {
+              uid: `task-${t.id}`,
+              kind: 'task',
+              id: t.id,
+              title: t.title,
+              statusLabel: st.label,
+              tone: step === 4 ? 'done' : step === 3 ? 'review' : 'progress',
+              assignee: mgr.name || t.assignee_name || '',
+              dept: t.department_name || '',
+              raw: t,
+            })
+          })
+
+          tickets.forEach((tk) => {
+            const dk = toDateKey(tk.created_at)
+            const isDone = tk.status === 'resolved' || tk.status === 'closed'
+            pushItem(dk, {
+              uid: `tkt-${tk.id}`,
+              kind: 'ticket',
+              id: tk.id,
+              title: tk.ticket_number ? `#${tk.ticket_number} · ${tk.title}` : tk.title,
+              statusLabel: isDone ? 'Closed' : tk.status === 'in_progress' ? 'In Progress' : 'Open Ticket',
+              tone: isDone ? 'done' : 'ticket',
+              assignee: tk.assigned_dealer_name || '',
+              dept: tk.tag === 'concern' ? 'Concern' : 'Ticket',
+              raw: tk,
+            })
+          })
+
+          const completedCount = tasks.filter((t) => getTaskStepIndex(t) === 4).length
+          const activeCount = tasks.filter((t) => {
+            const s = getTaskStepIndex(t)
+            return s === 2 || s === 3
+          }).length
+
+          const cells = []
+          for (let i = 0; i < firstDayOfWeek; i += 1) cells.push(null)
+          for (let day = 1; day <= daysInMonth; day += 1) {
+            const dk = `${year}-${String(monthIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
+            cells.push({ day, dateKey: dk, items: calendarMap[dk] || [] })
+          }
+
+          const selectedItems = calendarMap[selectedReportDate] || []
+          const selectedDateLabel = selectedReportDate
+            ? new Date(`${selectedReportDate}T00:00:00`).toLocaleDateString('en-IN', {
+                weekday: 'short',
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+              })
+            : 'Select a date'
+
+          return (
+            <div className="cp-report-page">
+              <div className="cp-report-head">
+                <div>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <h1 style={{ margin: 0, fontSize: 24, fontWeight: 750, letterSpacing: '-0.02em' }}>
+                      Reports &amp; Work Calendar
+                    </h1>
+                    <span className="cp-report-badge">{monthLabel}</span>
+                  </div>
+                  <p className="cp-greeting-sub" style={{ margin: '4px 0 0' }}>
+                    Track monthly deliverables, lead conversions, and day-by-day scheduled work
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="cp-btn-outline"
+                  disabled={refreshing}
+                  onClick={() => loadPortal(true)}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                >
+                  <RefreshCw size={13} className={refreshing ? 'spin-icon' : ''} />
+                  <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
+                </button>
+              </div>
+
+              {/* 4 KPI Summary Cards */}
+              <div className="cp-report-kpis">
+                <div className="cp-card cp-report-kpi">
+                  <div className="cp-report-kpi-top">
+                    <span>Deliverables Completion</span>
+                    <BarChart3 size={16} className="cp-kpi-ico is-blue" />
+                  </div>
+                  <strong>{overallDelivPct}%</strong>
+                  <small>{deliverableCards.reduce((s, c) => s + c.completed, 0)} of {deliverableCards.reduce((s, c) => s + c.target, 0)} deliverables done</small>
+                </div>
+                <div className="cp-card cp-report-kpi">
+                  <div className="cp-report-kpi-top">
+                    <span>Completed Work</span>
+                    <CheckCircle2 size={16} className="cp-kpi-ico is-green" />
+                  </div>
+                  <strong>{completedCount}</strong>
+                  <small>Out of {tasks.length} total tasks</small>
+                </div>
+                <div className="cp-card cp-report-kpi">
+                  <div className="cp-report-kpi-top">
+                    <span>Active / In Review</span>
+                    <Clock size={16} className="cp-kpi-ico is-amber" />
+                  </div>
+                  <strong>{activeCount}</strong>
+                  <small>{readyTasks.length} awaiting your approval</small>
+                </div>
+                <div className="cp-card cp-report-kpi">
+                  <div className="cp-report-kpi-top">
+                    <span>Leads Tracked</span>
+                    <Users size={16} className="cp-kpi-ico is-indigo" />
+                  </div>
+                  <strong>{leadsSummary.total}</strong>
+                  <small>Good {leadsSummary.good} · Converted {leadsSummary.converted}</small>
                 </div>
               </div>
-            </section>
-          </div>
-        )}
+
+              <div className="cp-report-grid">
+                {/* Left: Interactive Work Calendar */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  <section className="cp-card">
+                    <div className="cp-card-head" style={{ flexWrap: 'wrap', gap: 10 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <CalendarDays size={18} color="#3b82f6" />
+                        <h3 style={{ margin: 0 }}>{reportMonthLabel}</h3>
+                      </div>
+                      <div className="cp-cal-controls">
+                        <button
+                          type="button"
+                          className="cp-btn-outline cp-cal-nav-btn"
+                          onClick={() => setReportMonth(new Date(year, monthIdx - 1, 1))}
+                          aria-label="Previous month"
+                        >
+                          <ChevronLeft size={15} />
+                        </button>
+                        <button
+                          type="button"
+                          className="cp-btn-outline"
+                          style={{ padding: '5px 11px', fontSize: 12 }}
+                          onClick={() => {
+                            const now = new Date()
+                            setReportMonth(new Date(now.getFullYear(), now.getMonth(), 1))
+                            setSelectedReportDate(todayKey)
+                          }}
+                        >
+                          Today
+                        </button>
+                        <button
+                          type="button"
+                          className="cp-btn-outline cp-cal-nav-btn"
+                          onClick={() => setReportMonth(new Date(year, monthIdx + 1, 1))}
+                          aria-label="Next month"
+                        >
+                          <ChevronRight size={15} />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="cp-cal-legend">
+                      <span><i className="dot is-done" /> Completed</span>
+                      <span><i className="dot is-review" /> Review / Approval</span>
+                      <span><i className="dot is-progress" /> In Progress / Task</span>
+                      <span><i className="dot is-ticket" /> Ticket</span>
+                    </div>
+
+                    <div className="cp-cal-weekdays">
+                      {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => (
+                        <div key={d}>{d}</div>
+                      ))}
+                    </div>
+
+                    <div className="cp-cal-grid">
+                      {cells.map((cell, idx) => {
+                        if (!cell) return <div key={`empty-${idx}`} className="cp-cal-cell is-empty" />
+                        const isToday = cell.dateKey === todayKey
+                        const isSelected = cell.dateKey === selectedReportDate
+                        return (
+                          <button
+                            key={cell.dateKey}
+                            type="button"
+                            onClick={() => setSelectedReportDate(cell.dateKey)}
+                            className={`cp-cal-cell ${isToday ? 'is-today' : ''} ${isSelected ? 'is-selected' : ''}`}
+                          >
+                            <div className="cp-cal-day-row">
+                              <span className="cp-cal-day-num">{cell.day}</span>
+                              {cell.items.length > 0 && (
+                                <span className="cp-cal-count">{cell.items.length}</span>
+                              )}
+                            </div>
+                            <div className="cp-cal-pills">
+                              {cell.items.slice(0, 2).map((it) => (
+                                <span key={it.uid} className={`cp-cal-pill is-${it.tone}`} title={it.title}>
+                                  {it.title}
+                                </span>
+                              ))}
+                              {cell.items.length > 2 && (
+                                <span className="cp-cal-more">+{cell.items.length - 2} more</span>
+                              )}
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </section>
+
+                  {/* Selected Date Work Details */}
+                  <section className="cp-card">
+                    <div className="cp-card-head">
+                      <div>
+                        <h3>Work on {selectedDateLabel}</h3>
+                        <span className="cp-greeting-sub" style={{ fontSize: 12 }}>
+                          {selectedItems.length} {selectedItems.length === 1 ? 'item' : 'items'} scheduled or logged on this date
+                        </span>
+                      </div>
+                    </div>
+                    {selectedItems.length === 0 ? (
+                      <p className="cp-greeting-sub" style={{ margin: 0, fontSize: 13 }}>
+                        No tasks or tickets recorded on this date. Click any highlighted date on the calendar to inspect its work.
+                      </p>
+                    ) : (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                        {selectedItems.map((it) => (
+                          <div key={it.uid} className="cp-request-row" style={{ marginBottom: 0 }}>
+                            <div className="cp-request-top">
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                                <span className={`cp-cal-status-dot is-${it.tone}`} />
+                                <span className="cp-request-title">{it.title}</span>
+                                {it.dept && (
+                                  <span className="cp-report-dept-pill">{it.dept}</span>
+                                )}
+                              </div>
+                              <span className={`cp-cal-status-pill is-${it.tone}`}>{it.statusLabel}</span>
+                            </div>
+                            {it.assignee && (
+                              <div className="cp-greeting-sub" style={{ fontSize: 12 }}>
+                                Assigned to <strong>{it.assignee}</strong>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </section>
+                </div>
+
+                {/* Right: Deliverables & Leads Breakdown */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
+                  <section className="cp-card">
+                    <div className="cp-card-head">
+                      <div>
+                        <h3>{monthLabel} Deliverables</h3>
+                        <span className="cp-greeting-sub" style={{ fontSize: 12 }}>Category-wise completion</span>
+                      </div>
+                      <strong style={{ fontSize: 18, color: '#3b82f6' }}>{overallDelivPct}%</strong>
+                    </div>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+                      {deliverableCards.map((c) => (
+                        <div key={c.key} className="cp-report-bar-item">
+                          <div className="cp-report-bar-top">
+                            <span>{c.label}</span>
+                            <strong>{c.completed} / {c.target} ({c.pct}%)</strong>
+                          </div>
+                          <div className="cp-deliv-track">
+                            <div
+                              className={`cp-deliv-fill ${c.isComplete ? 'is-complete' : ''}`}
+                              style={{ width: `${c.pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+
+                  <section className="cp-card">
+                    <div className="cp-card-head">
+                      <div>
+                        <h3>Leads Summary</h3>
+                        <span className="cp-greeting-sub" style={{ fontSize: 12 }}>Quality &amp; conversion breakdown</span>
+                      </div>
+                      <strong style={{ fontSize: 18 }}>{leadsSummary.total}</strong>
+                    </div>
+                    <div className="cp-report-leads-list">
+                      {[
+                        { label: 'Good Leads', value: leadsSummary.good, color: '#10b981' },
+                        { label: 'Converted', value: leadsSummary.converted, color: '#3b82f6' },
+                        { label: 'Not Picked', value: leadsSummary.not_picked, color: '#f59e0b' },
+                        { label: 'Bad Leads', value: leadsSummary.bad, color: '#ef4444' },
+                      ].map((row) => {
+                        const pct = leadsSummary.total > 0 ? Math.round((row.value / leadsSummary.total) * 100) : 0
+                        return (
+                          <div key={row.label} className="cp-report-bar-item">
+                            <div className="cp-report-bar-top">
+                              <span>{row.label}</span>
+                              <strong>{row.value} ({pct}%)</strong>
+                            </div>
+                            <div className="cp-deliv-track">
+                              <div
+                                className="cp-deliv-fill"
+                                style={{ width: `${pct}%`, background: row.color }}
+                              />
+                            </div>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </section>
+                </div>
+              </div>
+            </div>
+          )
+        })()}
       </main>
 
       {/* VIDEO PREVIEW MODAL */}

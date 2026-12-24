@@ -14,6 +14,7 @@ import SSOCallback from './pages/SSOCallback'
 import RequireAuth from './components/RequireAuth'
 import auth from './utils/auth'
 import { AuthContext, AuthProvider } from './context/AuthProvider'
+import { UploadQueueProvider } from './context/UploadQueueProvider'
 import Sidebar from './components/Sidebar'
 import ClientDashboard from './pages/ClientDashboard'
 import MyWork from './pages/MyWork'
@@ -48,6 +49,7 @@ export default function App(){
   const activeUser = authCtx?.user || auth.getUser()
   const isClientUser = String(activeUser?.role || '').toLowerCase() === 'client'
   return (
+    <UploadQueueProvider>
     <div className="app-container">
       <Routes>
         {/* Public Routes (No Sidebar) */}
@@ -124,5 +126,6 @@ export default function App(){
         </Route>
       </Routes>
     </div>
+    </UploadQueueProvider>
   )
 }

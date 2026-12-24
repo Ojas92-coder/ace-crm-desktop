@@ -78,8 +78,49 @@ export default function Sidebar({ collapsed = false, onToggle }) {
   const [approvalsCount, setApprovalsCount] = useState(0)
   const [doneTodayUnseen, setDoneTodayUnseen] = useState(0)
   const [routeNotifyCounts, setRouteNotifyCounts] = useState({})
+  const [portalUnreadChatCount, setPortalUnreadChatCount] = useState(0)
 
   const isClientUser = String(user?.role || '').toLowerCase() === 'client'
+
+  useEffect(() => {
+    if (!user || !isClientUser) return undefined
+    let mounted = true
+    const fetchPortalUnreadCount = async () => {
+      try {
+        const clientsRes = await api.authFetch('/api/clients')
+        if (!clientsRes.ok) throw new Error('Failed to load client account for chat notifications')
+        const clientsData = await clientsRes.json()
+        const clients = Array.isArray(clientsData) ? clientsData : (clientsData?.clients || [])
+        const clientId = clients[0]?.id
+        if (!clientId) {
+          if (mounted) setPortalUnreadChatCount(0)
+          return
+        }
+        const countRes = await api.authFetch(`/api/clients/${clientId}/portal-messages/unread-count`)
+        if (!countRes.ok) throw new Error('Failed to load client chat notification count')
+        const countData = await countRes.json()
+        if (mounted) setPortalUnreadChatCount(Number(countData?.unreadCount || 0))
+      } catch (error) {
+        console.error('Client chat notification count error:', error)
+      }
+    }
+
+    fetchPortalUnreadCount()
+    const timer = setInterval(fetchPortalUnreadCount, 15000)
+    const onPortalUnreadChanged = (event) => {
+      if (typeof event?.detail?.unreadCount === 'number') {
+        setPortalUnreadChatCount(event.detail.unreadCount)
+      } else {
+        fetchPortalUnreadCount()
+      }
+    }
+    window.addEventListener('ace-client-chat-unread-updated', onPortalUnreadChanged)
+    return () => {
+      mounted = false
+      clearInterval(timer)
+      window.removeEventListener('ace-client-chat-unread-updated', onPortalUnreadChanged)
+    }
+  }, [user?.id, isClientUser])
 
   // Clear route-specific unread notifications when user opens that feature page
   useEffect(() => {
@@ -266,6 +307,7 @@ export default function Sidebar({ collapsed = false, onToggle }) {
             <div className="menu-section-label">Client Portal</div>
             {[
               { path: '/', label: 'Home', icon: 'dashboard' },
+              { path: '/?tab=chat', label: 'Team Chat', icon: 'messages' },
               { path: '/?tab=requests', label: 'Raise Tickets', icon: 'filetext' },
               { path: '/?tab=approvals', label: 'Approvals', icon: 'check' },
               { path: '/?tab=suggestions', label: 'Reference & Suggestion', icon: 'lightbulb' },
@@ -287,6 +329,28 @@ export default function Sidebar({ collapsed = false, onToggle }) {
                 >
                   <Icon size={18} strokeWidth={2.2} className="menu-icon" />
                   <span className="label">{item.label}</span>
+                  {item.path === '/?tab=chat' && portalUnreadChatCount > 0 && (
+                    <span
+                      className="nav-unread-badge"
+                      style={{
+                        marginLeft: 'auto',
+                        minWidth: 20,
+                        height: 20,
+                        padding: '0 6px',
+                        borderRadius: 999,
+                        background: '#ef4444',
+                        color: '#ffffff',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        lineHeight: 1,
+                      }}
+                    >
+                      {portalUnreadChatCount > 99 ? '99+' : portalUnreadChatCount}
+                    </span>
+                  )}
                 </NavLink>
               )
             })}
@@ -376,8 +440,8 @@ export default function Sidebar({ collapsed = false, onToggle }) {
           <div className="name">{user?.name || user?.username || 'Guest'}</div>
           <div className="role">{String(roles[0] || 'guest').toUpperCase()}</div>
         </div>
-        <div style={{ marginLeft: 'auto' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+        <div className="footer-actions">
+          <div className="footer-actions-row">
             <ThemeToggle />
             <button
               onClick={() => {

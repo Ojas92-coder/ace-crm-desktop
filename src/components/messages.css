@@ -557,6 +557,16 @@
   background: var(--panel);
 }
 
+.msg-input-with-media {
+  display: block;
+}
+
+.msg-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .msg-input input {
   flex: 1;
   padding: 10px 14px;
@@ -573,6 +583,218 @@
 .msg-input input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 2px var(--accent-light);
+}
+
+.msg-input-attach {
+  display: inline-flex;
+  width: 40px;
+  height: 40px;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--card-2);
+  color: var(--muted, #64748b);
+  cursor: pointer;
+}
+
+.msg-input-attach:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.msg-input-attach:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.msg-input-attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+
+.msg-input-attachments > div {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 11px;
+}
+
+.msg-input-attachments span {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.msg-input-attachments button {
+  display: inline-flex;
+  padding: 2px;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #64748b);
+  cursor: pointer;
+}
+
+.msg-input-upload-progress,
+.msg-input-error {
+  margin: 0 0 8px;
+  color: var(--muted, #64748b);
+  font-size: 11px;
+}
+
+.msg-input-upload-progress {
+  display: grid;
+  gap: 5px;
+}
+
+.msg-input-upload-progress > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.msg-input-upload-progress button {
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--card-2);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.msg-input-error {
+  color: #dc2626;
+}
+
+.portal-msg-mention {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(99, 102, 241, .14);
+  color: inherit;
+}
+
+.portal-msg-media {
+  display: grid;
+  gap: 7px;
+  margin-top: 8px;
+}
+
+.portal-msg-media > div {
+  display: grid;
+  max-width: 100%;
+  gap: 4px;
+}
+
+.portal-msg-media a,
+.portal-msg-media video {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, .08);
+}
+
+.portal-msg-media img {
+  display: block;
+  width: 100%;
+  max-height: 300px;
+  object-fit: contain;
+  background: #eef2f7;
+}
+
+.portal-msg-media video {
+  width: min(440px, 100%);
+  max-height: 300px;
+}
+
+.portal-msg-media .chat-video-drive-preview-wrap {
+  position: relative;
+  width: min(440px, 100%);
+  min-height: 180px;
+  max-height: 250px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #0f172a;
+}
+
+.portal-msg-media .chat-video-drive-preview {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #0f172a;
+}
+
+.chat-video-popout-mask {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: 0;
+  width: 56px;
+  height: 56px;
+  background: rgba(5, 7, 10, .96);
+  pointer-events: auto;
+}
+
+.portal-msg-media .chat-video-error {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font-size: 12px;
+}
+
+.portal-msg-media-actions {
+  min-width: 0;
+}
+
+.portal-msg-media-actions button {
+  border-color: var(--border);
+  color: var(--accent);
+}
+
+.msg-bubble .portal-msg-media-actions button {
+  border-color: currentColor;
+  color: inherit;
+}
+
+.portal-msg-media small {
+  overflow: hidden;
+  font-size: 10px;
+  opacity: .75;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-msg-pending {
+  display: grid;
+  min-width: 180px;
+  gap: 3px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--card-2);
+}
+
+.portal-msg-pending > span {
+  font-size: 11px;
+  font-weight: 650;
+}
+
+.portal-msg-pending > small {
+  font-size: 10px;
+  opacity: .7;
 }
 
 .btn-msg-send {
