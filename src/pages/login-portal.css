@@ -103,17 +103,17 @@
   align-items: center;
   justify-content: center;
   padding: 36px 32px;
-  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 52%, #1e3a8a 100%);
+  background: linear-gradient(135deg, #0957be 0%, #7b9bc2 50%, #1a60a7 100%);
 }
 
 .ace-login-card {
   width: 100%;
   max-width: 550px;
   background: #ffffff;
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  border: 1px solid rgba(147, 197, 253, 0.45);
   border-radius: 22px;
   padding: 38px 42px;
-  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
+  box-shadow: 0 20px 50px rgba(30, 58, 138, 0.14);
 }
 
 .ace-login-card h2 {
