@@ -4,6 +4,8 @@ import { Eye, EyeOff, Users, Building2 } from 'lucide-react'
 import auth from '../utils/auth'
 import { resolveUrl } from '../utils/api'
 import { AuthContext } from '../context/AuthProvider'
+import aceLogo from '../assets/ace-logo.png'
+import aceAppLogo from '../assets/ace-app-logo.png'
 import './login-portal.css'
 
 const INDIA_CODE = '+91'
@@ -68,7 +70,7 @@ export default function Login() {
       auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
       try {
         await login(data.token, data.refreshToken, data.user)
-      } catch {}
+      } catch { }
       navigate('/')
     } catch (err) {
       setError(err.message || 'Login failed')
@@ -122,7 +124,7 @@ export default function Login() {
       auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
       try {
         await login(data.token, data.refreshToken, data.user)
-      } catch {}
+      } catch { }
       navigate('/')
     } catch (err) {
       setError(err.message || 'OTP verification failed')
@@ -162,7 +164,7 @@ export default function Login() {
       auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
       try {
         await login(data.token, data.refreshToken, data.user)
-      } catch {}
+      } catch { }
       navigate('/')
     } catch (err) {
       setError(err.message || 'Login failed')
@@ -204,7 +206,7 @@ export default function Login() {
       auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
       try {
         await login(data.token, data.refreshToken, data.user)
-      } catch {}
+      } catch { }
       navigate('/')
     } catch (err) {
       setError(err.message || 'Client signup failed')
@@ -230,7 +232,7 @@ export default function Login() {
       auth.setAuth({ token: data.token, refresh: data.refreshToken, user: data.user })
       try {
         await login(data.token, data.refreshToken, data.user)
-      } catch {}
+      } catch { }
       navigate('/')
     } catch (err) {
       setError(err.message || 'OTP verification failed')
@@ -244,16 +246,23 @@ export default function Login() {
       {/* Left Branding Panel */}
       <aside className="ace-login-left">
         <div className="ace-login-brand">
-          <div className="ace-login-logo-box">A</div>
-          <span>Ace OS</span>
+          <img
+            src={aceAppLogo}
+            alt="ACE"
+            style={{ height: 30, width: 'auto', objectFit: 'contain', display: 'block' }}
+          />
+          <span>OS 2.0</span>
         </div>
 
         <div className="ace-login-hero">
-          <h1>One platform. A separate login and dashboard for every role.</h1>
+          <div className="ace-login-logo-pill">
+            <img src={aceLogo} alt="Ace Marketing Solutions" />
+          </div>
+          <h1>One workspace. Custom access and total privacy for every role.</h1>
           <p>
-            Each team signs in to its own workspace and sees only what it needs. Employees manage
-            production and approvals, while clients track their brand deliverables and chat with
-            their team.
+            Everyone signs in to a dedicated dashboard built around their workflow. Staff keep
+            projects moving through production and approvals, while clients view live brand
+            deliverables and message their team in a private portal.
           </p>
         </div>
 
@@ -271,15 +280,15 @@ export default function Login() {
             {loginMode === 'employee'
               ? 'Sign in'
               : clientTab === 'signup'
-              ? 'New client signup'
-              : 'Client sign in'}
+                ? 'New client signup'
+                : 'Client sign in'}
           </h2>
           <p className="ace-login-card-sub">
             {loginMode === 'employee'
               ? 'Choose your login portal'
               : clientTab === 'signup'
-              ? 'Create your brand portal account'
-              : 'Access your brand deliverables & team chat'}
+                ? 'Create your brand portal account'
+                : 'Access your brand deliverables & team chat'}
           </p>
 
           {/* Employee Login vs Client Login Switcher */}
@@ -423,8 +432,10 @@ export default function Login() {
                           <input
                             type="tel"
                             inputMode="numeric"
-                            pattern="[0-9]*"
+                            pattern="\d{10}"
+                            minLength={maxPhoneDigits}
                             maxLength={maxPhoneDigits}
+                            title="Please enter a valid 10-digit mobile number"
                             className="ace-input"
                             value={phone}
                             onChange={(e) => handlePhoneChange(e.target.value)}
@@ -484,8 +495,10 @@ export default function Login() {
                           <input
                             type="tel"
                             inputMode="numeric"
-                            pattern="[0-9]*"
+                            pattern="\d{10}"
+                            minLength={maxPhoneDigits}
                             maxLength={maxPhoneDigits}
+                            title="Please enter a valid 10-digit mobile number"
                             className="ace-input"
                             value={phone}
                             onChange={(e) => handlePhoneChange(e.target.value)}
@@ -516,8 +529,8 @@ export default function Login() {
                         {loading
                           ? 'Please wait...'
                           : clientOtpSent
-                          ? 'Verify OTP & Sign in'
-                          : 'Send WhatsApp OTP'}
+                            ? 'Verify OTP & Sign in'
+                            : 'Send WhatsApp OTP'}
                       </button>
 
                       {clientOtpSent && (
@@ -559,8 +572,10 @@ export default function Login() {
                       <input
                         type="tel"
                         inputMode="numeric"
-                        pattern="[0-9]*"
+                        pattern="\d{10}"
+                        minLength={maxPhoneDigits}
                         maxLength={maxPhoneDigits}
+                        title="Please enter a valid 10-digit mobile number"
                         className="ace-input"
                         value={phone}
                         onChange={(e) => handlePhoneChange(e.target.value)}

@@ -10,14 +10,16 @@
   .ace-login-shell {
     grid-template-columns: 1fr;
   }
+
   .ace-login-left {
     display: none;
   }
 }
 
 .ace-login-left {
-  background: #0f1117;
-  color: #f8fafc;
+  background: #ffffff;
+  color: #0f172a;
+  border-right: 1px solid #e2e8f0;
   padding: 44px 52px;
   display: flex;
   flex-direction: column;
@@ -27,9 +29,16 @@
 .ace-login-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: flex-start;
+  gap: 10px;
   font-size: 18px;
   font-weight: 750;
+  color: #0f172a;
+}
+
+.ace-login-brand span {
+  display: inline-block;
+  margin-top: 6px;
 }
 
 .ace-login-logo-box {
@@ -45,25 +54,44 @@
   font-size: 18px;
 }
 
+.ace-login-hero {
+  text-align: center;
+}
+
+.ace-login-logo-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 22px;
+}
+
+.ace-login-logo-pill img {
+  height: 44px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+
 .ace-login-hero h1 {
-  margin: 0 0 18px;
+  margin: 0 auto 18px;
   font-size: 42px;
   line-height: 1.14;
   font-weight: 750;
   letter-spacing: -0.025em;
-  color: #ffffff;
+  color: #0f172a;
   max-width: 480px;
 }
 
 .ace-login-hero p {
-  margin: 0;
+  margin: 0 auto;
   font-size: 15.5px;
   line-height: 1.65;
-  color: #94a3b8;
+  color: #475569;
   max-width: 450px;
 }
 
 .ace-login-foot {
+  text-align: center;
   font-size: 12.5px;
   line-height: 1.65;
   color: #64748b;
@@ -75,16 +103,17 @@
   align-items: center;
   justify-content: center;
   padding: 36px 32px;
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 52%, #1e3a8a 100%);
 }
 
 .ace-login-card {
   width: 100%;
   max-width: 550px;
   background: #ffffff;
-  border: 1px solid #e5e7eb;
+  border: 1px solid rgba(255, 255, 255, 0.2);
   border-radius: 22px;
   padding: 38px 42px;
-  box-shadow: 0 16px 40px rgba(15, 23, 42, 0.07);
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.28);
 }
 
 .ace-login-card h2 {

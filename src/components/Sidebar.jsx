@@ -39,6 +39,7 @@ import './sidebar.css'
 import api from '../utils/api'
 import auth from '../utils/auth'
 import ThemeToggle from './ThemeToggle'
+import aceAppLogo from '../assets/ace-app-logo.png'
 import { ACE_OS_TOP_AI, ACE_OS_SECTIONS } from '../config/aceOsMenu'
 
 const ICON_MAP = {
@@ -311,9 +312,21 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
       onMouseEnter={() => onHoverExpand && onHoverExpand()}
       onMouseLeave={() => onHoverCollapse && onHoverCollapse()}
     >
-      <div className="brand">
-        <Zap size={20} strokeWidth={2.6} className="brand-icon-zap" />
-        <span className="brand-text">Ace OS</span>
+      <div className="brand" title="Ace OS // Ace Marketing Solutions">
+        <img
+          src={aceAppLogo}
+          alt="Ace OS"
+          style={{
+            height: collapsed ? 16 : 24,
+            width: 'auto',
+            objectFit: 'contain',
+            display: 'block',
+            background: '#ffffff',
+            padding: collapsed ? '2px 4px' : '3px 7px',
+            borderRadius: 6,
+          }}
+        />
+        <span className="brand-text">OS 2.0</span>
       </div>
 
       <nav className="menu" onScroll={hideTip}>

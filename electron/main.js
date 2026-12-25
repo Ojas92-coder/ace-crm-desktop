@@ -27,6 +27,7 @@ function createMainWindow() {
     minWidth: 1080,
     minHeight: 700,
     title: 'Ace OS — Operations & Client Management',
+    icon: path.join(__dirname, 'icon.png'),
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -82,8 +83,9 @@ app.whenReady().then(() => {
   createMainWindow();
 
   try {
-    const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
-    tray = new Tray(icon);
+    const iconPath = path.join(__dirname, 'icon.png');
+    const icon = nativeImage.createFromPath(iconPath);
+    tray = new Tray(icon.isEmpty() ? nativeImage.createFromDataURL(TRAY_ICON_DATA_URL) : icon);
     tray.setToolTip('Ace OS — Running in background for live notifications');
     const contextMenu = Menu.buildFromTemplate([
       { label: 'Open Ace OS', click: () => showMainWindow() },
