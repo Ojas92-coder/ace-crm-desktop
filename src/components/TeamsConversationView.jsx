@@ -70,6 +70,9 @@ export default function TeamsConversationView({
   const [showMembersModal, setShowMembersModal] = useState(false)
   const [groupTitleDraft, setGroupTitleDraft] = useState('')
   const [groupMembersDraft, setGroupMembersDraft] = useState([])
+  const [memberSearch, setMemberSearch] = useState('')
+  const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false)
+  const [groupModalError, setGroupModalError] = useState('')
   const [savingGroup, setSavingGroup] = useState(false)
   const messagesEndRef = useRef(null)
   const fileInputRef = useRef(null)
@@ -264,6 +267,9 @@ export default function TeamsConversationView({
 
   const isDirect = conversation.teamsChatType === 'direct' || conversation.teams_chat_type === 'direct'
   const isGroup = conversation.isGroup || (Array.isArray(conversation.members) && conversation.members.length > 0 && !isDirect)
+  const groupCreatorId = Number(conversation.createdBy || conversation.created_by || 0)
+  const isGroupAdmin = Boolean(groupCreatorId && groupCreatorId === Number(currentUser?.id))
+  const canManageGroup = isSuperAdmin || isGroupAdmin
   const isOnline = Boolean(employeeMeta?.isOnline || employeeMeta?.presence === 'online')
   const lastSeenRaw = employeeMeta?.lastSeenAt || employeeMeta?.last_seen_at
   const lastSeenText = (() => {
@@ -286,6 +292,9 @@ export default function TeamsConversationView({
     setGroupMembersDraft(
       Array.isArray(conversation.members) ? conversation.members.map(Number) : []
     )
+    setMemberSearch('')
+    setConfirmDeleteGroup(false)
+    setGroupModalError('')
     setShowMembersModal(true)
   }
 
@@ -293,6 +302,7 @@ export default function TeamsConversationView({
     e.preventDefault()
     if (!conversation?._id) return
     setSavingGroup(true)
+    setGroupModalError('')
     try {
       const res = await api.authFetch(`/api/teams/channels/${conversation._id}/members`, {
         method: 'PUT',
@@ -302,13 +312,16 @@ export default function TeamsConversationView({
           members: groupMembersDraft,
         }),
       })
-      if (res.ok) {
-        const updated = await res.json()
-        setShowMembersModal(false)
-        if (onChannelUpdated) onChannelUpdated(updated)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setGroupModalError(data.error || data.message || 'Could not update group')
+        return
       }
+      const updated = data.conversation || data
+      setShowMembersModal(false)
+      if (onChannelUpdated) onChannelUpdated(updated)
     } catch (err) {
-      console.error('Failed to update group:', err)
+      setGroupModalError(err.message || 'Failed to update group')
     } finally {
       setSavingGroup(false)
     }
@@ -317,16 +330,20 @@ export default function TeamsConversationView({
   async function handleDeleteGroup() {
     if (!conversation?._id) return
     setSavingGroup(true)
+    setGroupModalError('')
     try {
       const res = await api.authFetch(`/api/teams/channels/${conversation._id}`, {
         method: 'DELETE',
       })
-      if (res.ok) {
-        setShowMembersModal(false)
-        if (onChannelDeleted) onChannelDeleted(conversation._id)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setGroupModalError(data.error || data.message || 'Could not delete group')
+        return
       }
+      setShowMembersModal(false)
+      if (onChannelDeleted) onChannelDeleted(conversation._id)
     } catch (err) {
-      console.error('Failed to delete group:', err)
+      setGroupModalError(err.message || 'Failed to delete group')
     } finally {
       setSavingGroup(false)
     }
@@ -436,7 +453,41 @@ export default function TeamsConversationView({
                   </div>
                 )}
                 <div className="msg-bubble-wrap">
-                  <div className="msg-bubble" style={isMe ? { background: 'var(--teams-purple)' } : {}}>
+                  {/* Hover-Only Floating Reaction & Action Toolbar */}
+                  <div className={`msg-hover-toolbar ${isMe ? 'is-mine' : 'is-theirs'}`}>
+                    {QUICK_EMOJIS.map((em) => (
+                      <button
+                        key={em}
+                        type="button"
+                        onClick={() => handleReact(msgId, em)}
+                        title={`React ${em}`}
+                        className="msg-hover-emoji-btn"
+                      >
+                        {em}
+                      </button>
+                    ))}
+                    <span className="msg-hover-sep" />
+                    <button
+                      type="button"
+                      onClick={() => setReplyTo(m)}
+                      title="Reply"
+                      className="msg-hover-act-btn"
+                    >
+                      <Reply size={13} />
+                    </button>
+                    {isMe && (
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(msgId)}
+                        title="Delete"
+                        className="msg-hover-act-btn is-danger"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="msg-bubble">
                     {!isMe && (
                       <div className="msg-from" style={{ display: 'flex', alignItems: 'center' }}>
                         <span>{senderName}</span>
@@ -445,12 +496,13 @@ export default function TeamsConversationView({
 
                     {m.replyTo && (
                       <div
+                        className="msg-reply-quote"
                         style={{
                           fontSize: 11,
                           padding: '4px 8px',
                           marginBottom: 6,
-                          borderLeft: `3px solid ${isMe ? '#fff' : '#6366f1'}`,
-                          background: isMe ? 'rgba(255,255,255,0.14)' : 'rgba(99,102,241,0.08)',
+                          borderLeft: '3px solid #5b5fc7',
+                          background: 'rgba(91, 95, 199, 0.08)',
                           borderRadius: 4,
                         }}
                       >
@@ -500,64 +552,34 @@ export default function TeamsConversationView({
                     )}
 
                     {timeStr && (
-                      <span className="msg-time" style={isMe ? { color: 'rgba(255,255,255,0.75)' } : {}}>
+                      <span className="msg-time">
                         {timeStr}
                       </span>
                     )}
                   </div>
 
-                  {/* Reactions + Quick Actions */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, flexWrap: 'wrap', justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
-                    {reactions.map(([emoji, users]) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        onClick={() => handleReact(msgId, emoji)}
-                        style={{
-                          fontSize: 11,
-                          padding: '2px 6px',
-                          borderRadius: 999,
-                          border: '1px solid var(--border)',
-                          background: users.includes(currentUser?.id) ? 'var(--teams-purple-light)' : 'var(--card)',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {emoji} {users.length}
-                      </button>
-                    ))}
-
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 2, opacity: 0.7 }}>
-                      {QUICK_EMOJIS.map((em) => (
+                  {/* Applied Reactions (shown only when message has reactions) */}
+                  {reactions.length > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginTop: 4, flexWrap: 'wrap', justifyContent: isMe ? 'flex-end' : 'flex-start' }}>
+                      {reactions.map(([emoji, users]) => (
                         <button
-                          key={em}
+                          key={emoji}
                           type="button"
-                          onClick={() => handleReact(msgId, em)}
-                          title={`React ${em}`}
-                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 12, padding: '1px 3px' }}
+                          onClick={() => handleReact(msgId, emoji)}
+                          style={{
+                            fontSize: 11,
+                            padding: '2px 7px',
+                            borderRadius: 999,
+                            border: '1px solid var(--border)',
+                            background: users.includes(currentUser?.id) ? 'var(--teams-purple-light)' : 'var(--card)',
+                            cursor: 'pointer',
+                          }}
                         >
-                          {em}
+                          {emoji} {users.length}
                         </button>
                       ))}
-                      <button
-                        type="button"
-                        onClick={() => setReplyTo(m)}
-                        title="Reply"
-                        style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--muted)', padding: '2px 4px' }}
-                      >
-                        <Reply size={12} />
-                      </button>
-                      {isMe && (
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(msgId)}
-                          title="Delete"
-                          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: '#ef4444', padding: '2px 4px' }}
-                        >
-                          <Trash2 size={12} />
-                        </button>
-                      )}
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
             )
@@ -693,19 +715,19 @@ export default function TeamsConversationView({
         </button>
       </form>
 
-      {/* Group Members & Super Admin Manage Modal */}
+      {/* Group Members & Group Admin Manage Modal */}
       {showMembersModal && (
-        <div className="onboarding-modal-overlay">
-          <div className="onboarding-modal" style={{ maxWidth: 460 }}>
-            <div className="onboarding-modal-head">
+        <div className="onboarding-modal-overlay" onClick={() => !savingGroup && setShowMembersModal(false)}>
+          <div className="onboarding-modal" style={{ maxWidth: 480, borderRadius: 16, padding: '20px 22px' }} onClick={(e) => e.stopPropagation()}>
+            <div className="onboarding-modal-head" style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
               <div>
-                <h3 style={{ margin: 0, fontSize: 15 }}>
+                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 750 }}>
                   {conversation.title} — Members
                 </h3>
-                <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
-                  {isSuperAdmin
-                    ? 'Super Admin: View, add/remove members, rename, or delete group'
-                    : 'Members in this group/channel'}
+                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted)' }}>
+                  {canManageGroup
+                    ? 'Group Admin: Add/remove members, rename, or delete this group'
+                    : 'Members in this group (only Group Admin can edit or delete)'}
                 </p>
               </div>
               <button
@@ -717,18 +739,24 @@ export default function TeamsConversationView({
               </button>
             </div>
 
+            {groupModalError && (
+              <div style={{ marginTop: 12, padding: '9px 12px', borderRadius: 9, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#ef4444', fontSize: 12.5, fontWeight: 600 }}>
+                {groupModalError}
+              </div>
+            )}
+
             <form onSubmit={handleSaveGroup}>
               <div style={{ display: 'grid', gap: 12, margin: '14px 0' }}>
-                {isSuperAdmin && (
-                  <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 600 }}>
-                    <span>Group / Channel Name</span>
+                {canManageGroup && (
+                  <label style={{ display: 'grid', gap: 6, fontSize: 12.5, fontWeight: 700 }}>
+                    <span>Group Name</span>
                     <input
                       type="text"
                       value={groupTitleDraft}
                       onChange={(e) => setGroupTitleDraft(e.target.value)}
                       style={{
-                        padding: '8px 10px',
-                        borderRadius: 'var(--radius-sm)',
+                        padding: '9px 12px',
+                        borderRadius: 10,
                         border: '1px solid var(--border)',
                         background: 'var(--card-2)',
                         color: 'var(--text)',
@@ -738,87 +766,176 @@ export default function TeamsConversationView({
                   </label>
                 )}
 
-                <div style={{ fontSize: 13, fontWeight: 600 }}>
-                  {isGroup
-                    ? `Current Members (${(conversation.memberDetails || []).length})`
-                    : 'Public Channel (Visible to all team members)'}
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: 12.5, fontWeight: 700 }}>
+                    {canManageGroup
+                      ? `Manage Members (${groupMembersDraft.length} selected)`
+                      : `Current Members (${(conversation.memberDetails || []).length})`}
+                  </span>
                 </div>
 
-                {!isSuperAdmin ? (
-                  <div style={{ maxHeight: 200, overflowY: 'auto', display: 'grid', gap: 6 }}>
+                {!canManageGroup ? (
+                  <div style={{ maxHeight: 220, overflowY: 'auto', display: 'grid', gap: 6 }}>
                     {(conversation.memberDetails || []).map((m) => (
                       <div
                         key={m.id}
                         style={{
                           display: 'flex',
                           justifyContent: 'space-between',
-                          padding: '6px 10px',
-                          borderRadius: 6,
+                          alignItems: 'center',
+                          padding: '8px 10px',
+                          borderRadius: 8,
                           border: '1px solid var(--border)',
+                          background: 'var(--card-2)',
                           fontSize: 13,
                         }}
                       >
-                        <span>{m.name}</span>
-                        <span style={{ fontSize: 11, color: 'var(--muted)' }}>{m.department}</span>
+                        <span style={{ fontWeight: 600 }}>{m.name}</span>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                          {Number(m.id) === groupCreatorId && (
+                            <span style={{ fontSize: 10, fontWeight: 750, padding: '2px 7px', borderRadius: 999, background: 'var(--accent-light)', color: 'var(--accent)' }}>
+                              Admin
+                            </span>
+                          )}
+                          <span style={{ fontSize: 11, color: 'var(--muted)' }}>{m.department}</span>
+                        </div>
                       </div>
                     ))}
                   </div>
                 ) : (
-                  <div
-                    style={{
-                      maxHeight: 210,
-                      overflowY: 'auto',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-sm)',
-                      padding: 8,
-                      display: 'grid',
-                      gap: 6,
-                    }}
-                  >
-                    {[
-                      ...(currentUser?.id
-                        ? [{ id: currentUser.id, fullName: `${currentUser.name || currentUser.username} (You)`, department: currentUser.role }]
-                        : []),
-                      ...employees.filter((e) => !e.isClient),
-                    ].map((emp) => {
-                      const empId = Number(emp.id || emp._id)
-                      const checked = groupMembersDraft.includes(empId)
-                      return (
-                        <label
-                          key={empId}
-                          style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={checked}
-                            onChange={() => {
-                              setGroupMembersDraft((prev) =>
-                                checked ? prev.filter((id) => id !== empId) : [...prev, empId]
-                              )
-                            }}
-                          />
-                          <span>{emp.fullName || emp.username}</span>
-                          <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 'auto' }}>
-                            {emp.department}
-                          </span>
-                        </label>
-                      )
-                    })}
-                  </div>
+                  <>
+                    <input
+                      type="text"
+                      placeholder="Search colleagues to add or remove..."
+                      value={memberSearch}
+                      onChange={(e) => setMemberSearch(e.target.value)}
+                      style={{
+                        padding: '8px 11px',
+                        borderRadius: 9,
+                        border: '1px solid var(--border)',
+                        background: 'var(--card-2)',
+                        color: 'var(--text)',
+                        fontSize: 12.5,
+                      }}
+                    />
+                    <div
+                      style={{
+                        maxHeight: 210,
+                        overflowY: 'auto',
+                        border: '1px solid var(--border)',
+                        borderRadius: 10,
+                        padding: 6,
+                        display: 'grid',
+                        gap: 4,
+                        background: 'var(--card-2)',
+                      }}
+                    >
+                      {[
+                        ...(currentUser?.id
+                          ? [{ id: currentUser.id, fullName: `${currentUser.name || currentUser.username} (You)`, department: currentUser.role }]
+                          : []),
+                        ...employees.filter((e) => e && !e.isClient),
+                        ...(conversation?.memberDetails || []).filter(
+                          (m) =>
+                            m &&
+                            Number(m.id) !== Number(currentUser?.id) &&
+                            !employees.some((e) => e && Number(e.id || e._id) === Number(m.id))
+                        ).map((m) => ({ id: m.id, fullName: m.name, department: m.department || m.role })),
+                      ]
+                        .filter((emp) => {
+                          const q = memberSearch.trim().toLowerCase()
+                          if (!q) return true
+                          return (
+                            String(emp.fullName || emp.username || '').toLowerCase().includes(q) ||
+                            String(emp.department || '').toLowerCase().includes(q)
+                          )
+                        })
+                        .map((emp) => {
+                          const empId = Number(emp.id || emp._id)
+                          const checked = groupMembersDraft.includes(empId)
+                          return (
+                            <button
+                              key={empId}
+                              type="button"
+                              onClick={() => {
+                                setGroupMembersDraft((prev) =>
+                                  checked ? prev.filter((id) => id !== empId) : [...prev, empId]
+                                )
+                              }}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 10,
+                                padding: '7px 10px',
+                                borderRadius: 8,
+                                border: `1px solid ${checked ? 'var(--accent)' : 'transparent'}`,
+                                background: checked ? 'var(--accent-light)' : 'transparent',
+                                color: 'var(--text)',
+                                fontSize: 12.5,
+                                cursor: 'pointer',
+                                textAlign: 'left',
+                                width: '100%',
+                              }}
+                            >
+                              <span style={{ fontWeight: 650, flex: 1 }}>
+                                {emp.fullName || emp.username}
+                              </span>
+                              <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                {emp.department}
+                              </span>
+                              <span
+                                style={{
+                                  fontSize: 10.5,
+                                  fontWeight: 750,
+                                  padding: '2px 8px',
+                                  borderRadius: 999,
+                                  background: checked ? 'rgba(239,68,68,0.12)' : 'var(--accent-light)',
+                                  color: checked ? '#dc2626' : 'var(--accent)',
+                                }}
+                              >
+                                {checked ? 'Remove' : '+ Add'}
+                              </span>
+                            </button>
+                          )
+                        })}
+                    </div>
+                  </>
                 )}
               </div>
 
-              <div className="onboarding-modal-actions" style={{ justifyContent: 'space-between' }}>
-                {isSuperAdmin ? (
-                  <button
-                    type="button"
-                    className="btn-dash-action"
-                    onClick={handleDeleteGroup}
-                    disabled={savingGroup}
-                    style={{ color: '#ef4444', borderColor: '#fecaca' }}
-                  >
-                    Delete Group
-                  </button>
+              <div className="onboarding-modal-actions" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
+                {canManageGroup ? (
+                  confirmDeleteGroup ? (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="btn-dash-action"
+                        onClick={handleDeleteGroup}
+                        disabled={savingGroup}
+                        style={{ background: '#dc2626', color: '#ffffff', borderColor: '#dc2626' }}
+                      >
+                        {savingGroup ? 'Deleting...' : 'Confirm Delete'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn-dash-action"
+                        onClick={() => setConfirmDeleteGroup(false)}
+                        disabled={savingGroup}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn-dash-action"
+                      onClick={() => setConfirmDeleteGroup(true)}
+                      disabled={savingGroup}
+                      style={{ color: '#ef4444', borderColor: '#fecaca' }}
+                    >
+                      Delete Group
+                    </button>
+                  )
                 ) : (
                   <span />
                 )}
@@ -830,12 +947,11 @@ export default function TeamsConversationView({
                   >
                     Close
                   </button>
-                  {isSuperAdmin && (
+                  {canManageGroup && (
                     <button
                       type="submit"
                       className="btn-dash-primary"
                       disabled={savingGroup}
-                      style={{ background: 'var(--teams-purple)', borderColor: 'var(--teams-purple-dark)' }}
                     >
                       {savingGroup ? 'Saving...' : 'Save Changes'}
                     </button>

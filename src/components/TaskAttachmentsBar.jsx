@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Play, Download, Maximize2, X, FileText, GripHorizontal, Minus, Eye, Volume2 } from 'lucide-react'
+import { Play, Download, Maximize2, X, FileText, GripHorizontal, Minus, Eye, Volume2, ExternalLink } from 'lucide-react'
 import { resolveUrl } from '../utils/api'
 import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
 
@@ -77,6 +77,10 @@ export function getAttachmentUrls(att) {
       /\.(mp4|mov|webm|mkv|avi|m4v)(\?|$)/i.test(name) ||
       (Boolean(driveId) && !hasKnownNonVideoExt))
 
+  const isExternalLink =
+    att?.type === 'external_link' ||
+    (!driveId && !isImage && !isPdf && !isAudio && !isTextCode && !isVideo && /^https?:\/\//i.test(rawUrl))
+
   const originalStreamUrl = driveId ? buildAuthenticatedDriveStreamUrl(driveId, name) : fullUrl
   const adaptivePreviewUrl = driveId ? `https://drive.google.com/file/d/${driveId}/preview` : fullUrl
   const sizeBytes = Number(att?.size || att?.file_size_bytes || 0)
@@ -89,6 +93,7 @@ export function getAttachmentUrls(att) {
     isAudio,
     isTextCode,
     isVideo,
+    isExternalLink,
     sizeBytes,
     sizeLabel: formatFileSize(sizeBytes),
     fullUrl,
@@ -212,7 +217,7 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                 }}
                 title={info.name}
               >
-                {info.isVideo ? '🎬' : info.isImage ? '🖼️' : info.isPdf ? '📄' : info.isAudio ? '🎵' : '📎'} {info.name}
+                {info.isExternalLink ? '🔗' : info.isVideo ? '🎬' : info.isImage ? '🖼️' : info.isPdf ? '📄' : info.isAudio ? '🎵' : '📎'} {info.name}
               </span>
 
               {info.sizeLabel && (
@@ -232,70 +237,96 @@ export default function TaskAttachmentsBar({ attachments, compact = false }) {
                 </span>
               )}
 
-              {(info.originalStreamUrl || info.adaptivePreviewUrl) && (
+              {info.isExternalLink && info.fullUrl ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setQualityMode('original')
-                    setImgFallbackStage(0)
-                    setVideoFailed(false)
-                    setDownloadError('')
-                    setMinimized(false)
-                    setPlayerPos({
-                      x: Math.max(24, Math.floor((window.innerWidth - 660) / 2)),
-                      y: 56,
-                    })
-                    setActiveMedia(info)
-                  }}
+                  onClick={() => window.open(info.fullUrl, '_blank', 'noopener,noreferrer')}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
-                    padding: '2px 8px',
+                    padding: '3px 9px',
                     borderRadius: 6,
                     border: 'none',
-                    background: '#6366f1',
+                    background: '#2563eb',
                     color: '#ffffff',
                     fontSize: 11,
                     fontWeight: 700,
                     cursor: 'pointer',
                   }}
-                  title="Play / View inside CRM"
+                  title={info.fullUrl}
                 >
-                  {info.isVideo ? (
-                    <Play size={10} fill="currentColor" />
-                  ) : info.isAudio ? (
-                    <Volume2 size={10} />
-                  ) : (
-                    <Eye size={10} />
+                  <ExternalLink size={10} />
+                  <span>Open Link</span>
+                </button>
+              ) : (
+                <>
+                  {(info.originalStreamUrl || info.adaptivePreviewUrl) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQualityMode('original')
+                        setImgFallbackStage(0)
+                        setVideoFailed(false)
+                        setDownloadError('')
+                        setMinimized(false)
+                        setPlayerPos({
+                          x: Math.max(24, Math.floor((window.innerWidth - 660) / 2)),
+                          y: 56,
+                        })
+                        setActiveMedia(info)
+                      }}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '2px 8px',
+                        borderRadius: 6,
+                        border: 'none',
+                        background: '#6366f1',
+                        color: '#ffffff',
+                        fontSize: 11,
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                      }}
+                      title="Play / View inside CRM"
+                    >
+                      {info.isVideo ? (
+                        <Play size={10} fill="currentColor" />
+                      ) : info.isAudio ? (
+                        <Volume2 size={10} />
+                      ) : (
+                        <Eye size={10} />
+                      )}
+                      <span>{info.isVideo || info.isAudio ? 'Play' : 'View'}</span>
+                    </button>
                   )}
-                  <span>{info.isVideo || info.isAudio ? 'Play' : 'View'}</span>
-                </button>
-              )}
 
-              {(info.driveId || info.fullUrl) && (
-                <button
-                  type="button"
-                  disabled={Boolean(downloadingKey)}
-                  onClick={() => handleChunkedDownload(info, rowKey)}
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    padding: '2px 8px',
-                    borderRadius: 6,
-                    border: '1px solid var(--border)',
-                    background: 'var(--card)',
-                    color: 'var(--text)',
-                    fontSize: 11,
-                    fontWeight: 600,
-                    cursor: downloadingKey ? 'wait' : 'pointer',
-                  }}
-                  title="Download"
-                >
-                  <Download size={10} />
-                  <span>{isDownloading ? `${downloadState.pct}%` : !compact ? 'Download' : ''}</span>
-                </button>
+                  {(info.driveId || info.fullUrl) && (
+                    <button
+                      type="button"
+                      disabled={Boolean(downloadingKey)}
+                      onClick={() => handleChunkedDownload(info, rowKey)}
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                        padding: '2px 8px',
+                        borderRadius: 6,
+                        border: '1px solid var(--border)',
+                        background: 'var(--card)',
+                        color: 'var(--text)',
+                        fontSize: 11,
+                        fontWeight: 600,
+                        cursor: downloadingKey ? 'wait' : 'pointer',
+                      }}
+                      title="Download"
+                    >
+                      <Download size={10} />
+                      <span>{isDownloading ? `${downloadState.pct}%` : !compact ? 'Download' : ''}</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           )

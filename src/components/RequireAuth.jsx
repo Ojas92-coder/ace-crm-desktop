@@ -2,10 +2,14 @@ import React from 'react'
 import { Navigate } from 'react-router-dom'
 import auth from '../utils/auth'
 
-export default function RequireAuth({ children, roles }){
+export default function RequireAuth({ children, roles, featureKey }){
   const a = auth.getAuth()
   if(!a?.token) return <Navigate to="/login" replace />
   const user = auth.getUser()
+  if (featureKey) {
+    const fp = user?.featurePermissions?.[featureKey]
+    if (fp === 'read' || fp === 'write') return children
+  }
   const allowed = (roles || []).map(r => String(r).toLowerCase())
   let userRoles = user?.roles
   if (typeof userRoles === 'string') {

@@ -34,6 +34,7 @@ import {
   Settings,
   Link2,
   Plug,
+  Lock,
 } from 'lucide-react'
 import './sidebar.css'
 import api from '../utils/api'
@@ -68,6 +69,7 @@ const ICON_MAP = {
   clock: Clock,
   userplus: UserPlus,
   shield: ShieldAlert,
+  lock: Lock,
   settings: Settings,
   link: Link2,
 }
@@ -250,6 +252,7 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
     window.addEventListener('ace-mywork-updated', onMyWorkChanged)
     window.addEventListener('ace-donetoday-updated', onDoneTodayChanged)
     window.addEventListener('ace-approvals-updated', onApprovalsChanged)
+    window.addEventListener('ace-notifications-updated', fetchCounts)
     return () => {
       mounted = false
       clearInterval(timer)
@@ -257,6 +260,7 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
       window.removeEventListener('ace-mywork-updated', onMyWorkChanged)
       window.removeEventListener('ace-donetoday-updated', onDoneTodayChanged)
       window.removeEventListener('ace-approvals-updated', onApprovalsChanged)
+      window.removeEventListener('ace-notifications-updated', fetchCounts)
     }
   }, [user?.id])
   let roles = user?.roles || (user?.role ? [user.role] : [])
@@ -267,6 +271,10 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
   const normalizedRoles = roles.map((r) => String(r).toLowerCase())
 
   const canSeeItem = (item) => {
+    if (item.featureKey) {
+      const fp = user?.featurePermissions?.[item.featureKey]
+      if (fp === 'read' || fp === 'write') return true
+    }
     if (!item.roles || item.roles.length === 0) return true
     const effectiveRoles = [...normalizedRoles]
     const isHead = effectiveRoles.some((r) => ['department_head', 'dept_manager'].includes(r))
@@ -276,6 +284,19 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
     }
     return item.roles.some((r) => effectiveRoles.includes(r.toLowerCase()))
   }
+
+  useEffect(() => {
+    if (!user || isClientUser) return
+    const path = location.pathname
+    if (!path) return
+    if (Number(routeNotifyCounts[path] || 0) > 0) {
+      setRouteNotifyCounts((prev) => ({ ...prev, [path]: 0 }))
+      api.authFetch('/api/notifications/mark-route-read', {
+        method: 'POST',
+        body: JSON.stringify({ route: path }),
+      }).catch(() => {})
+    }
+  }, [location.pathname, routeNotifyCounts, user?.id, isClientUser])
 
   const getBadgeCount = (path) => {
     if (path === '/messages') return Math.max(unreadChatCount, Number(routeNotifyCounts['/messages'] || 0))
@@ -312,8 +333,10 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
       onMouseLeave={() => onHoverCollapse && onHoverCollapse()}
     >
       <div className="brand">
-        <Zap size={20} strokeWidth={2.6} className="brand-icon-zap" />
-        <span className="brand-text">Ace OS</span>
+        <div className="brand-logo-wrap">
+          <img src="./ace-logo.png" alt="Ace Marketing Solutions" className="brand-logo-img" />
+        </div>
+        <img src="./ace-mark.png" alt="Ace OS" className="brand-mark-img" />
       </div>
 
       <nav className="menu" onScroll={hideTip}>
@@ -456,23 +479,6 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
           </>
         )}
       </nav>
-
-      <button
-        className="collapse-btn"
-        onClick={onToggle}
-        aria-label="Toggle sidebar"
-        onMouseEnter={(e) => showTip(e, 'Expand sidebar')}
-        onMouseLeave={hideTip}
-      >
-        {collapsed ? (
-          <ChevronRight size={16} />
-        ) : (
-          <>
-            <ChevronLeft size={15} />
-            <span>Collapse</span>
-          </>
-        )}
-      </button>
 
       <div className="sidebar-footer">
         <div className="avatar" style={{ overflow: 'hidden' }}>

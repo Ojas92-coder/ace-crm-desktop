@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { Sparkles, Trash2, Clock, CheckCircle2, AlertTriangle } from 'lucide-react'
+import { Sparkles, Trash2, Clock, CheckCircle2, AlertTriangle, Globe } from 'lucide-react'
 import { authFetch } from '../utils/api'
 import { uploadFileToCrmDrive } from '../utils/driveUpload'
 import TaskAttachmentsBar, { formatFileSize } from '../components/TaskAttachmentsBar'
@@ -1380,7 +1380,33 @@ export default function TaskBuilder({ collapsed }) {
                         <div style={{ fontWeight: 600 }}>{t.title}</div>
                         <TaskAttachmentsBar attachments={t.attachments || t.attachments_json} compact />
                       </td>
-                      <td>{t.client_name || 'Internal'}</td>
+                      <td>
+                        <div>{t.client_name || 'Internal'}</div>
+                        {(t.client_website || t.clientWebsite) && (
+                          <button
+                            type="button"
+                            onClick={() => window.open(t.client_website || t.clientWebsite, '_blank', 'noopener,noreferrer')}
+                            title={t.client_website || t.clientWebsite}
+                            style={{
+                              marginTop: 4,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              padding: '2px 7px',
+                              borderRadius: 999,
+                              border: '1px solid rgba(14, 165, 233, 0.3)',
+                              background: 'rgba(14, 165, 233, 0.1)',
+                              color: '#0284c7',
+                              fontSize: 10.5,
+                              fontWeight: 650,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <Globe size={10} />
+                            <span>Website</span>
+                          </button>
+                        )}
+                      </td>
                       <td>
                         <span className="tb-dept-select" style={{ display: 'inline-block' }}>
                           {t.department_name || 'Operations'}

@@ -25,6 +25,11 @@ export default class ErrorBoundary extends React.Component {
     window.location.reload()
   }
 
+  handleGoHome = () => {
+    this.setState({ hasError: false, error: null, errorInfo: null })
+    window.location.hash ? (window.location.hash = '#/') : (window.location.href = '/')
+  }
+
   render() {
     if (this.state.hasError) {
       return (
@@ -70,6 +75,21 @@ export default class ErrorBoundary extends React.Component {
                 }}
               >
                 Reload Page
+              </button>
+              <button
+                onClick={this.handleGoHome}
+                style={{
+                  padding: '10px 20px',
+                  backgroundColor: 'rgba(255, 255, 255, 0.08)',
+                  color: '#f8fafc',
+                  border: '1px solid rgba(255, 255, 255, 0.15)',
+                  borderRadius: '8px',
+                  fontWeight: 600,
+                  fontSize: '13px',
+                  cursor: 'pointer'
+                }}
+              >
+                Go to Dashboard
               </button>
               <button
                 onClick={this.handleReset}

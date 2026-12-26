@@ -59,8 +59,39 @@
 
 .sidebar.collapsed .brand .brand-text,
 .sidebar.collapsed .brand .brand-version,
-.sidebar.collapsed .brand::after {
+.sidebar.collapsed .brand::after,
+.sidebar.collapsed .brand .brand-logo-wrap {
   display: none;
+}
+
+.brand-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  padding: 6px 12px;
+  border-radius: 10px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  max-width: 100%;
+}
+
+.brand-logo-img {
+  height: 30px;
+  width: auto;
+  display: block;
+  object-fit: contain;
+}
+
+.brand-mark-img {
+  display: none;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  object-fit: contain;
+}
+
+.sidebar.collapsed .brand .brand-mark-img {
+  display: block;
 }
 
 .sidebar.collapsed .menu-section-label {

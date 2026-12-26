@@ -116,9 +116,14 @@
 }
 
 .tb-input:focus,
+.tb-input:focus-visible,
 .tb-select:focus,
-.tb-textarea:focus {
-  border-color: #6366f1;
+.tb-select:focus-visible,
+.tb-textarea:focus,
+.tb-textarea:focus-visible {
+  outline: none !important;
+  border-color: #6366f1 !important;
+  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.14) !important;
   background: var(--card);
 }
 

@@ -76,7 +76,7 @@ export default function Users({ collapsed }) {
             type="button"
             className="te-btn-cancel"
             style={{ padding: '7px 14px', fontSize: 13 }}
-            onClick={() => navigate('/clients')}
+            onClick={() => navigate('/clients-connections')}
           >
             Manage Connections in Clients →
           </button>

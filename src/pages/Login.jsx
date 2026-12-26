@@ -244,8 +244,20 @@ export default function Login() {
       {/* Left Branding Panel */}
       <aside className="ace-login-left">
         <div className="ace-login-brand">
-          <div className="ace-login-logo-box">A</div>
-          <span>Ace OS</span>
+          <div style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            background: '#ffffff',
+            padding: '8px 16px',
+            borderRadius: 12,
+            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.22)'
+          }}>
+            <img
+              src="./ace-logo.png"
+              alt="Ace Marketing Solutions"
+              style={{ height: 34, width: 'auto', display: 'block', objectFit: 'contain' }}
+            />
+          </div>
         </div>
 
         <div className="ace-login-hero">

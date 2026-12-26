@@ -6,7 +6,15 @@ let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 
-// 16x16 indigo PNG icon for Windows System Tray background mode
+const APP_ICON_PATH = path.join(
+  __dirname,
+  '..',
+  'build',
+  process.platform === 'win32' ? 'icon.ico' : 'icon.png'
+);
+const APP_PNG_ICON_PATH = path.join(__dirname, '..', 'build', 'icon.png');
+
+// Fallback 16x16 indigo PNG icon for Windows System Tray background mode
 const TRAY_ICON_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAWklEQVR42mNgGDbgP3L4z8DAwMDAxMDAwMTAxMjIyMDAxMDEwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIwMTExMjIAADE8Q31V4fG0AAAAABJRU5ErkJggg==';
 
@@ -26,7 +34,8 @@ function createMainWindow() {
     height: 860,
     minWidth: 1080,
     minHeight: 700,
-    title: 'Ace OS — Operations & Client Management',
+    title: 'Ace OS — Ace Marketing Solutions',
+    icon: APP_ICON_PATH,
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -36,6 +45,11 @@ function createMainWindow() {
       backgroundThrottling: false,
     },
   });
+
+  if (process.platform === 'win32') {
+    const winIcon = nativeImage.createFromPath(APP_ICON_PATH);
+    if (!winIcon.isEmpty()) mainWindow.setIcon(winIcon);
+  }
 
   if (isDev) {
     mainWindow.loadURL('http://localhost:5173');
@@ -82,7 +96,10 @@ app.whenReady().then(() => {
   createMainWindow();
 
   try {
-    const icon = nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
+    const loadedIcon = nativeImage.createFromPath(APP_PNG_ICON_PATH);
+    const icon = !loadedIcon.isEmpty()
+      ? loadedIcon.resize({ width: 16, height: 16 })
+      : nativeImage.createFromDataURL(TRAY_ICON_DATA_URL);
     tray = new Tray(icon);
     tray.setToolTip('Ace OS — Running in background for live notifications');
     const contextMenu = Menu.buildFromTemplate([

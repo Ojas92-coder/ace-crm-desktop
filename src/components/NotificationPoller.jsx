@@ -15,6 +15,7 @@ function resolveRoute(n) {
   if (data?.route) return data.route;
   const type = String(n?.type || '').toLowerCase();
   if (type === 'chat_message' || type === 'chat_mention') return '/messages';
+  if (type === 'content_calendar') return '/ace/content-calendar';
   if (type === 'department_board') return '/ace/department-boards';
   if (type === 'approval_pending') return '/approvals';
   if (type === 'escalation' || type === 'escalation_sla_breach') return '/ace/escalations';
@@ -107,6 +108,7 @@ export default function NotificationPoller() {
           window.dispatchEvent(new Event('ace-chat-unread-updated'));
           window.dispatchEvent(new Event('ace-mywork-updated'));
           window.dispatchEvent(new Event('ace-donetoday-updated'));
+          window.dispatchEvent(new Event('ace-notifications-updated'));
         }
       } catch {}
     }

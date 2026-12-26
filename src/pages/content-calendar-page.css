@@ -161,25 +161,66 @@
 .ccp-kpi-card {
   background: var(--card);
   border: 1px solid var(--border);
+  border-top: 3px solid var(--border);
   border-radius: 14px;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   box-shadow: var(--shadow-card);
+  transition: transform 0.16s ease, box-shadow 0.16s ease;
+}
+
+.ccp-kpi-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 20px rgba(15, 23, 42, 0.08);
 }
 
 .ccp-kpi-card span {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 700;
   color: var(--muted);
 }
 
 .ccp-kpi-card strong {
-  font-size: 24px;
-  font-weight: 800;
+  font-size: 25px;
+  font-weight: 850;
   color: var(--text);
+  line-height: 1.1;
 }
+
+.ccp-kpi-card.is-total {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.09) 0%, var(--card) 75%);
+  border-color: rgba(79, 70, 229, 0.24);
+  border-top-color: #4f46e5;
+}
+.ccp-kpi-card.is-total strong { color: #4f46e5; }
+
+.ccp-kpi-card.is-todo {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.09) 0%, var(--card) 75%);
+  border-color: rgba(37, 99, 235, 0.24);
+  border-top-color: #2563eb;
+}
+.ccp-kpi-card.is-todo strong { color: #2563eb; }
+
+.ccp-kpi-card.is-progress {
+  background: linear-gradient(135deg, rgba(245, 158, 11, 0.11) 0%, var(--card) 75%);
+  border-color: rgba(245, 158, 11, 0.28);
+  border-top-color: #f59e0b;
+}
+.ccp-kpi-card.is-progress strong { color: #d97706; }
+
+.ccp-kpi-card.is-done {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.1) 0%, var(--card) 75%);
+  border-color: rgba(16, 185, 129, 0.26);
+  border-top-color: #10b981;
+}
+.ccp-kpi-card.is-done strong { color: #059669; }
+
+.dark .ccp-kpi-card.is-total strong { color: #a5b4fc; }
+.dark .ccp-kpi-card.is-todo strong { color: #93c5fd; }
+.dark .ccp-kpi-card.is-progress strong { color: #fcd34d; }
+.dark .ccp-kpi-card.is-done strong { color: #6ee7b7; }
 
 /* Calendar Toolbar & Filters */
 .ccp-cal-toolbar {
@@ -280,35 +321,55 @@
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 6px;
-  margin-bottom: 6px;
+  margin-bottom: 8px;
 }
 
 .ccp-weekdays > div {
   text-align: center;
   font-size: 11px;
-  font-weight: 700;
-  color: var(--muted);
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #4f46e5;
   text-transform: uppercase;
-  padding: 4px 0;
+  padding: 6px 0;
+  border-radius: 8px;
+  background: rgba(79, 70, 229, 0.07);
+  border: 1px solid rgba(79, 70, 229, 0.16);
+}
+
+.ccp-weekdays > div:first-child,
+.ccp-weekdays > div:last-child {
+  color: #e11d48;
+  background: rgba(244, 63, 94, 0.07);
+  border-color: rgba(244, 63, 94, 0.18);
+}
+
+.dark .ccp-weekdays > div {
+  color: #a5b4fc;
+}
+
+.dark .ccp-weekdays > div:first-child,
+.dark .ccp-weekdays > div:last-child {
+  color: #fda4af;
 }
 
 .ccp-cal-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  gap: 6px;
+  gap: 7px;
 }
 
 .ccp-cal-cell {
-  min-height: 106px;
-  padding: 7px;
-  border-radius: 11px;
+  min-height: 108px;
+  padding: 8px;
+  border-radius: 12px;
   border: 1px solid var(--border);
   background: var(--card-2);
   display: flex;
   flex-direction: column;
   gap: 4px;
   cursor: pointer;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
   overflow: hidden;
   position: relative;
 }
@@ -319,22 +380,61 @@
   cursor: default;
 }
 
+.ccp-cal-cell.is-weekend:not(.is-empty) {
+  background: linear-gradient(180deg, rgba(244, 63, 94, 0.035) 0%, var(--card-2) 100%);
+  border-color: rgba(244, 63, 94, 0.16);
+}
+
+.ccp-cal-cell.is-weekend .ccp-day-num {
+  color: #e11d48;
+}
+
+.dark .ccp-cal-cell.is-weekend .ccp-day-num {
+  color: #fda4af;
+}
+
+.ccp-cal-cell.has-tasks:not(.is-empty) {
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.06) 0%, var(--card) 100%);
+  border-color: rgba(59, 130, 246, 0.28);
+}
+
 .ccp-cal-cell:not(.is-empty):hover {
-  border-color: var(--accent);
+  transform: translateY(-2px);
+  border-color: rgba(79, 70, 229, 0.55);
+  box-shadow: 0 6px 16px rgba(37, 99, 235, 0.1);
 }
 
 .ccp-cal-cell.is-today {
-  border-color: #3b82f6;
+  border: 1.5px solid #2563eb;
+  background: linear-gradient(180deg, rgba(37, 99, 235, 0.1) 0%, var(--card) 100%);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.12);
+}
+
+.ccp-cal-cell.is-today .ccp-day-num {
+  background: #2563eb;
+  color: #ffffff !important;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
 }
 
 .ccp-cal-cell.is-selected {
-  border: 2px solid #2563eb;
-  background: var(--accent-light);
+  border: 2px solid #4f46e5;
+  background: linear-gradient(180deg, rgba(79, 70, 229, 0.14) 0%, rgba(37, 99, 235, 0.05) 100%);
+  box-shadow: 0 8px 20px rgba(79, 70, 229, 0.18);
+}
+
+.ccp-cal-cell.is-selected .ccp-day-num {
+  background: linear-gradient(135deg, #4f46e5 0%, #2563eb 100%);
+  color: #ffffff !important;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
 }
 
 .ccp-cal-cell.is-drag-over {
   border: 2px dashed #10b981;
-  background: rgba(16, 185, 129, 0.1);
+  background: rgba(16, 185, 129, 0.12);
 }
 
 .ccp-cell-top {
@@ -342,21 +442,23 @@
   align-items: center;
   justify-content: space-between;
   gap: 4px;
+  margin-bottom: 2px;
 }
 
 .ccp-day-num {
-  font-size: 12px;
-  font-weight: 750;
+  font-size: 12.5px;
+  font-weight: 800;
   color: var(--text);
 }
 
 .ccp-cell-count {
   font-size: 10px;
-  font-weight: 750;
-  padding: 1px 6px;
+  font-weight: 800;
+  padding: 1px 7px;
   border-radius: 999px;
-  background: var(--bg-subtle);
-  color: var(--muted);
+  background: linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(79, 70, 229, 0.25);
 }
 
 .ccp-task-chip {
@@ -423,30 +525,44 @@
 .ccp-detail-list {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 12px;
 }
 
 .ccp-detail-item {
-  background: var(--card-2);
+  background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 11px;
-  padding: 11px 12px;
+  border-left: 3.5px solid #2563eb;
+  border-radius: 12px;
+  padding: 13px 15px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 9px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+
+.ccp-detail-item:hover {
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.06);
+}
+
+.ccp-detail-item.is-todo { border-left-color: #2563eb; }
+.ccp-detail-item.is-in_progress { border-left-color: #6366f1; }
+.ccp-detail-item.is-in_review { border-left-color: #f59e0b; }
+.ccp-detail-item.is-changes_needed { border-left-color: #ef4444; }
+.ccp-detail-item.is-done { border-left-color: #10b981; }
 
 .ccp-detail-top {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 8px;
+  gap: 10px;
 }
 
 .ccp-detail-title {
-  font-size: 13.5px;
-  font-weight: 700;
+  font-size: 13.8px;
+  font-weight: 650;
+  line-height: 1.42;
   color: var(--text);
+  letter-spacing: -0.01em;
 }
 
 .ccp-detail-meta {
@@ -459,12 +575,75 @@
 }
 
 .ccp-tag {
-  font-size: 10.5px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--accent-light);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 650;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+
+.ccp-tag.is-client {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: rgba(37, 99, 235, 0.22);
+  color: #2563eb;
+}
+
+.ccp-tag.is-dept {
+  background: rgba(124, 58, 237, 0.08);
+  border-color: rgba(124, 58, 237, 0.22);
+  color: #7c3aed;
+}
+
+.ccp-tag.is-due {
+  background: rgba(245, 158, 11, 0.1);
+  border-color: rgba(245, 158, 11, 0.28);
+  color: #b45309;
+}
+
+.ccp-tag.is-due.is-done {
+  background: rgba(16, 185, 129, 0.1);
+  border-color: rgba(16, 185, 129, 0.28);
+  color: #059669;
+}
+
+.ccp-edit-btn {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--card-2);
+  color: var(--text);
+  font-size: 11px;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.ccp-edit-btn:hover {
+  border-color: var(--accent);
   color: var(--accent);
+}
+
+.ccp-detail-media {
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+@keyframes ccpSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+.ccp-spin {
+  animation: ccpSpin 0.7s linear infinite;
 }
 
 @media (max-width: 1100px) {

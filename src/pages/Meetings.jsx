@@ -20,6 +20,7 @@ import auth from '../utils/auth'
 import TeamsLogo from '../components/TeamsLogo'
 import '../components/dashboard.css'
 import '../components/teams.css'
+import './approvals.css'
 
 
 function formatDateTime(val) {
@@ -168,7 +169,7 @@ export default function Meetings({ collapsed }) {
             <span className="page-count-badge">{meetings.length} SESSIONS</span>
           </div>
           <p className="page-subtitle">
-            Synchronize daily client standups, onboarding kickoff calls, performance reviews & ad strategy syncs across 100 accounts
+            Synchronize daily client standups, onboarding kickoff calls, performance reviews &amp; ad strategy syncs across {clients.length > 0 ? `${clients.length} client accounts` : 'your client accounts'}
           </p>
         </div>
 

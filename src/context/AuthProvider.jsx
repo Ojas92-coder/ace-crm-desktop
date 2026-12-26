@@ -21,7 +21,7 @@ export function AuthProvider({ children }){
 
     const now = new Date()
     const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
-    const uid = user.id || user._id || 'me'
+    const uid = user?.id || user?._id || 'me'
     const cacheKey = `ace_auto_checkin_${uid}_${todayKey}`
     if (localStorage.getItem(cacheKey)) return
 

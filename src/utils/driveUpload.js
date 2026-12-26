@@ -163,6 +163,7 @@ export async function uploadFileToCrmDrive(file, meta = {}, onProgress = null) {
             'Content-Type': mimeType,
             'Content-Range': contentRange,
             'x-upload-url': initData.uploadUrl,
+            ...(initData.mediaUid ? { 'x-media-uid': initData.mediaUid } : {}),
           },
           body: chunkBlob,
         })
@@ -203,6 +204,7 @@ export async function uploadFileToCrmDrive(file, meta = {}, onProgress = null) {
       mimeType,
       clientName: meta.clientName || '',
       taskTitle: meta.taskTitle || '',
+      mediaUid: initData.mediaUid || '',
     }),
   })
   const completeData = await completeRes.json().catch(() => ({}))

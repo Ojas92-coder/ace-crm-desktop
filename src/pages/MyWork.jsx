@@ -8,7 +8,8 @@ import {
   Play,
   Square,
   ArrowRight,
-  Trash2
+  Trash2,
+  Globe
 } from 'lucide-react'
 import { authFetch } from '../utils/api'
 import auth from '../utils/auth'
@@ -638,6 +639,32 @@ export default function MyWork({ collapsed }) {
                           </span>
                         ) : null}
                         <span className="mw-client-name">{clientName}</span>
+                        {(task.client_website || task.clientWebsite) && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              window.open(task.client_website || task.clientWebsite, '_blank', 'noopener,noreferrer')
+                            }}
+                            title={task.client_website || task.clientWebsite}
+                            style={{
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              border: '1px solid rgba(14, 165, 233, 0.3)',
+                              background: 'rgba(14, 165, 233, 0.1)',
+                              color: '#0284c7',
+                              fontSize: 11,
+                              fontWeight: 650,
+                              cursor: 'pointer',
+                            }}
+                          >
+                            <Globe size={10} />
+                            <span>Website</span>
+                          </button>
+                        )}
                         <span className={`mw-status-pill ${stMeta.cls}`}>{stMeta.label}</span>
                       </div>
 

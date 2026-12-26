@@ -14,7 +14,8 @@ import {
   Search,
   X,
   Hash,
-  UserCheck
+  UserCheck,
+  Check
 } from 'lucide-react'
 import ConversationList from '../components/ConversationList'
 import ConversationView from '../components/ConversationView'
@@ -22,6 +23,7 @@ import TeamsConversationView from '../components/TeamsConversationView'
 import TeamsConfigModal from '../components/TeamsConfigModal'
 import TeamsLogo from '../components/TeamsLogo'
 import api from '../utils/api'
+import auth from '../utils/auth'
 import '../components/messages.css'
 import '../components/teams.css'
 import '../components/dashboard.css'
@@ -49,8 +51,8 @@ export default function Messages({ collapsed }) {
   const [clientConvs, setClientConvs] = useState([])
   const [clientSearch, setClientSearch] = useState('')
 
-  // Microsoft Teams specific state
-  const [teamsSubMode, setTeamsSubMode] = useState('channels') // 'channels' or 'employees'
+  // Microsoft Teams specific state (Colleagues first priority)
+  const [teamsSubMode, setTeamsSubMode] = useState('employees') // 'employees' or 'channels' (Groups)
   const [teamsChannels, setTeamsChannels] = useState([])
   const [teamsEmployees, setTeamsEmployees] = useState([])
   const [teamsStatus, setTeamsStatus] = useState(null)
@@ -60,9 +62,20 @@ export default function Messages({ collapsed }) {
   const [showNewChannelModal, setShowNewChannelModal] = useState(false)
   const [newChannelTitle, setNewChannelTitle] = useState('')
   const [selectedGroupMembers, setSelectedGroupMembers] = useState([])
-  const [isGroupMode, setIsGroupMode] = useState(false)
+  const [selectedGroupClients, setSelectedGroupClients] = useState([])
+  const [groupEligibleClients, setGroupEligibleClients] = useState([])
+  const [groupMemberSearch, setGroupMemberSearch] = useState('')
   const [creatingChannel, setCreatingChannel] = useState(false)
+  const [groupError, setGroupError] = useState('')
   const [selectedEmployeeMeta, setSelectedEmployeeMeta] = useState(null)
+
+  const currentUser = auth.getUser()
+  const currentRoles = (currentUser?.roles || (currentUser?.role ? [currentUser.role] : [])).map((r) =>
+    String(r).toLowerCase()
+  )
+  const canCreateClientGroup = currentRoles.some((r) =>
+    ['superadmin', 'founder', 'admin', 'department_head', 'dept_manager'].includes(r)
+  )
 
   useEffect(() => {
     loadCounts()
@@ -71,7 +84,14 @@ export default function Messages({ collapsed }) {
       loadCounts()
       loadTeamsData(true)
     }, 5000)
-    return () => clearInterval(timer)
+    const colleaguesUnread = teamsEmployees.reduce((sum, emp) => sum + Number(emp.unreadCount || 0), 0)
+  const groupsUnread = teamsChannels.reduce((sum, ch) => sum + Number(ch.unreadCount || 0), 0)
+  const clientsUnread = allClients.reduce((sum, cl) => {
+    const existingConv = clientConvs.find((cv) => String(cv.clientId) === String(cl.id))
+    return sum + Number(existingConv?.unreadCount || 0)
+  }, 0)
+
+  return () => clearInterval(timer)
   }, [])
 
   async function loadCounts() {
@@ -80,7 +100,7 @@ export default function Messages({ collapsed }) {
         api.authFetch('/api/messages/conversations?type=team'),
         api.authFetch('/api/messages/conversations?type=client'),
         api.authFetch('/api/teams/status'),
-        api.authFetch('/api/clients')
+        api.authFetch('/api/clients?chatOnly=1')
       ])
       const teamList = teamRes.ok ? await teamRes.json() : []
       const clientList = clientRes.ok ? await clientRes.json() : []
@@ -91,6 +111,15 @@ export default function Messages({ collapsed }) {
 
       setAllClients(clientsArr)
       setClientConvs(clientConvsArr)
+      if (canCreateClientGroup) {
+        api.authFetch('/api/clients')
+          .then((r) => (r.ok ? r.json() : null))
+          .then((d) => {
+            const list = Array.isArray(d) ? d : d?.clients || []
+            setGroupEligibleClients(list)
+          })
+          .catch(() => {})
+      }
       setCounts({
         team: Array.isArray(teamList) ? teamList.length : 0,
         client: clientsArr.length || clientConvsArr.length,
@@ -122,8 +151,12 @@ export default function Messages({ collapsed }) {
         setTeamsChannels(channels)
       }
 
+      let employees = []
       if (empRes.ok) {
-        const employees = await empRes.json()
+        const rawEmployees = await empRes.json()
+        employees = (Array.isArray(rawEmployees) ? rawEmployees : []).filter(
+          (emp) => !emp?.isClient && String(emp?.role || '').toLowerCase() !== 'client'
+        )
         setTeamsEmployees(employees)
       }
 
@@ -135,9 +168,20 @@ export default function Messages({ collapsed }) {
         }
       }
 
-      // If in Teams mode and no conversation selected yet, pick the first channel (#general)
-      if (channels.length > 0 && !selected) {
-        setSelected(channels[0])
+      // First priority: auto-select first Colleague, else first Group
+      if (!selected) {
+        if (employees.length > 0) {
+          const emp = employees[0]
+          setSelectedEmployeeMeta(emp)
+          api.authFetch(`/api/teams/direct/${emp.id}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((conv) => {
+              if (conv) setSelected(conv)
+            })
+            .catch(() => {})
+        } else if (channels.length > 0) {
+          setSelected(channels[0])
+        }
       }
     } catch (err) {
       console.error('Error loading Teams data:', err)
@@ -149,6 +193,7 @@ export default function Messages({ collapsed }) {
   async function handleCreateTeamsChannel(e) {
     e.preventDefault()
     if (!newChannelTitle.trim()) return
+    setGroupError('')
     setCreatingChannel(true)
     try {
       const res = await api.authFetch('/api/teams/channels', {
@@ -156,22 +201,27 @@ export default function Messages({ collapsed }) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           title: newChannelTitle.trim(),
-          isGroup: isGroupMode,
-          members: isGroupMode ? selectedGroupMembers : [],
+          isGroup: true,
+          members: selectedGroupMembers,
+          clientIds: canCreateClientGroup ? selectedGroupClients : [],
         })
       })
-      if (res.ok) {
-        const created = await res.json()
-        setTeamsChannels(prev => [created, ...prev])
-        setNewChannelTitle('')
-        setSelectedGroupMembers([])
-        setIsGroupMode(false)
-        setShowNewChannelModal(false)
-        setSelected(created)
-        loadCounts()
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setGroupError(data.error || data.message || 'Could not create group')
+        return
       }
+      const created = data.conversation || data
+      setTeamsChannels(prev => [created, ...prev])
+      setNewChannelTitle('')
+      setSelectedGroupMembers([])
+      setSelectedGroupClients([])
+      setGroupMemberSearch('')
+      setShowNewChannelModal(false)
+      setSelected(created)
+      loadCounts()
     } catch (e) {
-      console.error('Error creating Teams channel:', e)
+      setGroupError(e.message || 'Could not create group')
     } finally {
       setCreatingChannel(false)
     }
@@ -216,6 +266,13 @@ export default function Messages({ collapsed }) {
     (e.department || '').toLowerCase().includes(teamsSearch.toLowerCase()) ||
     (e.role || '').toLowerCase().includes(teamsSearch.toLowerCase())
   )
+
+  const colleaguesUnread = teamsEmployees.reduce((sum, emp) => sum + Number(emp.unreadCount || 0), 0)
+  const groupsUnread = teamsChannels.reduce((sum, ch) => sum + Number(ch.unreadCount || 0), 0)
+  const clientsUnread = allClients.reduce((sum, cl) => {
+    const existingConv = clientConvs.find((cv) => String(cv.clientId) === String(cl.id))
+    return sum + Number(existingConv?.unreadCount || 0)
+  }, 0)
 
   return (
     <div className={`messages-page-wrapper ${collapsed ? 'collapsed-main' : ''}`}>
@@ -310,18 +367,42 @@ export default function Messages({ collapsed }) {
       {/* 3. Messages Interface */}
       <div className="messages-page">
         <div className="messages-sidebar">
-          {/* Chat Category Tabs */}
+          {/* Single Unified 3-Tab Switcher: Colleagues (First Priority) | Groups | Clients */}
           <div className="messages-category-tabs">
             <button
               type="button"
-              className={`category-tab-btn tab-teams ${chatType === 'msteams' ? 'active' : ''}`}
+              className={`category-tab-btn ${chatType === 'msteams' && teamsSubMode === 'employees' ? 'active' : ''}`}
               onClick={() => {
                 setChatType('msteams')
-                if (teamsChannels.length > 0) setSelected(teamsChannels[0])
+                setTeamsSubMode('employees')
+                if (teamsEmployees.length > 0 && (!selected || selected?.type === 'client')) {
+                  handleSelectEmployee(teamsEmployees[0])
+                }
+              }}
+            >
+              <UserCheck size={13} />
+              <span>Colleagues</span>
+              {colleaguesUnread > 0 && (
+                <span className="cat-tab-unread">{colleaguesUnread > 99 ? '99+' : colleaguesUnread}</span>
+              )}
+            </button>
+
+            <button
+              type="button"
+              className={`category-tab-btn ${chatType === 'msteams' && teamsSubMode === 'channels' ? 'active' : ''}`}
+              onClick={() => {
+                setChatType('msteams')
+                setTeamsSubMode('channels')
+                if (teamsChannels.length > 0 && (!selected || selected?.type === 'client')) {
+                  setSelected(teamsChannels[0])
+                }
               }}
             >
               <MessageSquare size={13} />
-              <span>Channels & DMs</span>
+              <span>Groups</span>
+              {groupsUnread > 0 && (
+                <span className="cat-tab-unread">{groupsUnread > 99 ? '99+' : groupsUnread}</span>
+              )}
             </button>
 
             <button
@@ -330,49 +411,23 @@ export default function Messages({ collapsed }) {
               onClick={() => { setChatType('client'); setSelected(null); }}
             >
               <Building2 size={13} />
-              <span>Clients ({allClients.length})</span>
+              <span>Clients</span>
+              {clientsUnread > 0 && (
+                <span className="cat-tab-unread">{clientsUnread > 99 ? '99+' : clientsUnread}</span>
+              )}
             </button>
           </div>
 
           {/* Microsoft Teams Sidebar Content */}
           {chatType === 'msteams' ? (
-            <div className="teams-sidebar-view" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              {/* Status Banner */}
-              <div className="teams-status-banner">
-                <div className="teams-status-left">
-                  <span className="teams-status-pulse"></span>
-                  <span>Ace OS Workspace</span>
-                </div>
-              </div>
-
-              {/* Submode Switch: Channels vs Colleagues */}
-              <div className="teams-submode-nav">
-                <button
-                  type="button"
-                  className={`teams-submode-btn ${teamsSubMode === 'channels' ? 'active' : ''}`}
-                  onClick={() => setTeamsSubMode('channels')}
-                >
-                  <MessageSquare size={12} />
-                  <span>Channels ({teamsChannels.length})</span>
-                </button>
-
-                <button
-                  type="button"
-                  className={`teams-submode-btn ${teamsSubMode === 'employees' ? 'active' : ''}`}
-                  onClick={() => setTeamsSubMode('employees')}
-                >
-                  <UserCheck size={12} />
-                  <span>Colleagues ({teamsEmployees.length})</span>
-                </button>
-              </div>
-
+            <div className="teams-sidebar-view" style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
               {/* Search & Actions */}
               <div className="conv-sidebar-controls">
                 <div className="conv-search-box">
                   <Search size={13} className="text-muted" />
                   <input
                     type="text"
-                    placeholder={teamsSubMode === 'channels' ? 'Search Teams channels...' : 'Search colleagues...'}
+                    placeholder={teamsSubMode === 'channels' ? 'Search groups...' : 'Search colleagues...'}
                     value={teamsSearch}
                     onChange={e => setTeamsSearch(e.target.value)}
                   />
@@ -392,7 +447,7 @@ export default function Messages({ collapsed }) {
                     type="button"
                     className="btn-new-channel"
                     onClick={() => setShowNewChannelModal(true)}
-                    title="Add a new Teams channel"
+                    title="Create a new group"
                     style={{ background: 'var(--teams-purple)', borderColor: 'var(--teams-purple-dark)' }}
                   >
                     <Plus size={14} />
@@ -401,18 +456,18 @@ export default function Messages({ collapsed }) {
                 )}
               </div>
 
-              {/* Channels List */}
+              {/* Groups List */}
               {teamsSubMode === 'channels' ? (
                 <div className="conv-list">
                   {teamsLoading ? (
                     <div className="conv-loading">
                       <div className="dash-spinner small-spinner"></div>
-                      <span>Loading Teams channels...</span>
+                      <span>Loading groups...</span>
                     </div>
                   ) : filteredChannels.length === 0 ? (
                     <div className="conv-empty">
                       <MessageSquare size={20} className="text-muted" />
-                      <p>{teamsSearch ? 'No matching channels found' : 'No channels created yet'}</p>
+                      <p>{teamsSearch ? 'No matching groups found' : 'No groups created yet'}</p>
                     </div>
                   ) : (
                     filteredChannels.map(c => {
@@ -421,7 +476,14 @@ export default function Messages({ collapsed }) {
                       const subtitle = c.latestMessage || c.lastMessage?.lastText || 'Team channel'
                       const unread = Number(c.unreadCount || 0)
 
-                      return (
+                      const colleaguesUnread = teamsEmployees.reduce((sum, emp) => sum + Number(emp.unreadCount || 0), 0)
+  const groupsUnread = teamsChannels.reduce((sum, ch) => sum + Number(ch.unreadCount || 0), 0)
+  const clientsUnread = allClients.reduce((sum, cl) => {
+    const existingConv = clientConvs.find((cv) => String(cv.clientId) === String(cl.id))
+    return sum + Number(existingConv?.unreadCount || 0)
+  }, 0)
+
+  return (
                         <button
                           key={c._id}
                           type="button"
@@ -489,7 +551,14 @@ export default function Messages({ collapsed }) {
                       const statusLabel = emp.isClient ? 'Client' : (isOnline ? 'Online' : formatLastSeen(emp.lastSeenAt || emp.last_seen_at))
                       const unread = Number(emp.unreadCount || 0)
 
-                      return (
+                      const colleaguesUnread = teamsEmployees.reduce((sum, emp) => sum + Number(emp.unreadCount || 0), 0)
+  const groupsUnread = teamsChannels.reduce((sum, ch) => sum + Number(ch.unreadCount || 0), 0)
+  const clientsUnread = allClients.reduce((sum, cl) => {
+    const existingConv = clientConvs.find((cv) => String(cv.clientId) === String(cl.id))
+    return sum + Number(existingConv?.unreadCount || 0)
+  }, 0)
+
+  return (
                         <button
                           key={emp.id || emp._id}
                           type="button"
@@ -595,7 +664,14 @@ export default function Messages({ collapsed }) {
                     )
                     const isActive = selected && (String(selected.client?._id || selected.client || selected.client_id || '') === String(cid) || selected._id === existingConv?._id)
                     const unread = Number(existingConv?.unreadCount || 0)
-                    return (
+                    const colleaguesUnread = teamsEmployees.reduce((sum, emp) => sum + Number(emp.unreadCount || 0), 0)
+  const groupsUnread = teamsChannels.reduce((sum, ch) => sum + Number(ch.unreadCount || 0), 0)
+  const clientsUnread = allClients.reduce((sum, cl) => {
+    const existingConv = clientConvs.find((cv) => String(cv.clientId) === String(cl.id))
+    return sum + Number(existingConv?.unreadCount || 0)
+  }, 0)
+
+  return (
                       <button
                         key={cid}
                         type="button"
@@ -673,7 +749,7 @@ export default function Messages({ collapsed }) {
                 {allClients.length === 0 && (
                   <div className="conv-empty">
                     <Building2 size={20} className="text-muted" />
-                    <p>No clients found</p>
+                    <p>No client chat assigned — only authorized client dealers can chat with clients.</p>
                   </div>
                 )}
               </div>
@@ -733,132 +809,249 @@ export default function Messages({ collapsed }) {
         onSaved={loadTeamsData}
       />
 
-      {/* 6. New Teams Channel Modal */}
+      {/* 6. Create Group Modal */}
       {showNewChannelModal && (
-        <div className="onboarding-modal-overlay">
-          <div className="onboarding-modal" style={{ maxWidth: 440 }}>
-            <div className="onboarding-modal-head">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                <div style={{
-                  width: 34,
-                  height: 34,
-                  borderRadius: 'var(--radius-sm)',
-                  background: 'var(--teams-purple-light)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center'
-                }}>
-                  <TeamsLogo size={18} />
+        <div className="onboarding-modal-overlay" onClick={() => !creatingChannel && setShowNewChannelModal(false)}>
+          <div className="create-group-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="create-group-head">
+              <div className="create-group-head-left">
+                <div className="create-group-head-icon">
+                  <Users size={18} />
                 </div>
                 <div>
-                  <h3 style={{ margin: 0, fontSize: 15 }}>Create Channel or Group</h3>
-                  <p style={{ margin: 0, fontSize: 12, color: 'var(--muted)' }}>
-                    Start a public team channel or a private multi-member group
-                  </p>
+                  <h3>Create New Group</h3>
+                  <p>Name your group and pick colleagues to collaborate with</p>
                 </div>
               </div>
               <button
                 type="button"
-                className="btn-close-quick"
+                className="create-group-close"
                 onClick={() => setShowNewChannelModal(false)}
+                aria-label="Close modal"
               >
                 <X size={16} />
               </button>
             </div>
 
-            <form onSubmit={handleCreateTeamsChannel}>
-              <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
-                <button
-                  type="button"
-                  className={`btn-dash-action ${!isGroupMode ? 'active' : ''}`}
-                  style={!isGroupMode ? { background: 'var(--teams-purple)', color: '#fff', borderColor: 'var(--teams-purple)' } : {}}
-                  onClick={() => setIsGroupMode(false)}
-                >
-                  # Public Channel
-                </button>
-                <button
-                  type="button"
-                  className={`btn-dash-action ${isGroupMode ? 'active' : ''}`}
-                  style={isGroupMode ? { background: 'var(--teams-purple)', color: '#fff', borderColor: 'var(--teams-purple)' } : {}}
-                  onClick={() => setIsGroupMode(true)}
-                >
-                  👥 Private Group
-                </button>
-              </div>
+            <form className="create-group-form" onSubmit={handleCreateTeamsChannel}>
+              <div className="create-group-body">
+                {groupError && (
+                  <div className="create-group-error">{groupError}</div>
+                )}
 
-              <div style={{ display: 'grid', gap: 12, margin: '14px 0' }}>
-                <label style={{ display: 'grid', gap: 6, fontSize: 13, fontWeight: 600 }}>
-                  <span>{isGroupMode ? 'Group Name' : 'Channel Name'}</span>
+                <label className="create-group-field">
+                  <span className="create-group-label">
+                    Group Name <span style={{ color: 'var(--accent)' }}>*</span>
+                  </span>
                   <input
                     type="text"
                     required
-                    placeholder={isGroupMode ? 'e.g. Video Shoot Team' : 'e.g. dev-frontend or marketing-leads'}
+                    className="create-group-input"
+                    placeholder="e.g. Video Shoot Team, Gowra Account"
                     value={newChannelTitle}
                     onChange={e => setNewChannelTitle(e.target.value)}
-                    style={{
-                      padding: '10px 12px',
-                      borderRadius: 'var(--radius-sm)',
-                      border: '1px solid var(--border)',
-                      background: 'var(--card-2)',
-                      color: 'var(--text)',
-                      font: 'inherit'
-                    }}
                   />
                 </label>
 
-                {isGroupMode && (
-                  <div style={{ display: 'grid', gap: 6 }}>
-                    <span style={{ fontSize: 13, fontWeight: 600 }}>
-                      Select Members ({selectedGroupMembers.length} selected)
+                <div className="create-group-field">
+                  <div className="create-group-label-row">
+                    <span className="create-group-label">
+                      <span>Add Members</span>
+                      <span className="create-group-count-pill">
+                        {selectedGroupMembers.length} selected
+                      </span>
                     </span>
-                    <div style={{
-                      maxHeight: 160,
-                      overflowY: 'auto',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-sm)',
-                      padding: 8,
-                      display: 'grid',
-                      gap: 6
-                    }}>
-                      {teamsEmployees.map((emp) => {
-                        const empId = emp.id || emp._id
-                        const checked = selectedGroupMembers.includes(empId)
+                    {selectedGroupMembers.length > 0 && (
+                      <button
+                        type="button"
+                        className="create-group-clear-btn"
+                        onClick={() => setSelectedGroupMembers([])}
+                      >
+                        Clear all
+                      </button>
+                    )}
+                  </div>
+
+                  {selectedGroupMembers.length > 0 && (
+                    <div className="create-group-chips">
+                      {selectedGroupMembers.map((id) => {
+                        const emp = teamsEmployees.find((e) => (e.id || e._id) === id)
+                        if (!emp) return null
                         return (
-                          <label key={empId} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, cursor: 'pointer' }}>
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              onChange={() => {
-                                setSelectedGroupMembers((prev) =>
-                                  checked ? prev.filter((id) => id !== empId) : [...prev, empId]
-                                )
-                              }}
-                            />
+                          <span key={id} className="create-group-chip">
                             <span>{emp.fullName || emp.username}</span>
-                            <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 'auto' }}>{emp.department}</span>
-                          </label>
+                            <button
+                              type="button"
+                              className="create-group-chip-x"
+                              onClick={() => setSelectedGroupMembers((prev) => prev.filter((x) => x !== id))}
+                              aria-label={`Remove ${emp.fullName || emp.username}`}
+                            >
+                              <X size={12} />
+                            </button>
+                          </span>
                         )
                       })}
                     </div>
+                  )}
+
+                  <div className="create-group-search">
+                    <Search size={14} className="text-muted" style={{ flexShrink: 0 }} />
+                    <input
+                      type="text"
+                      placeholder="Search colleagues by name or department..."
+                      value={groupMemberSearch}
+                      onChange={(e) => setGroupMemberSearch(e.target.value)}
+                    />
+                    {groupMemberSearch && (
+                      <button
+                        type="button"
+                        className="btn-clear-search-tiny"
+                        onClick={() => setGroupMemberSearch('')}
+                      >
+                        <X size={12} />
+                      </button>
+                    )}
+                  </div>
+
+                  <div className="create-group-list">
+                    {(() => {
+                      const filteredEmps = teamsEmployees.filter((emp) => {
+                        const q = groupMemberSearch.trim().toLowerCase()
+                        if (!q) return true
+                        return (
+                          String(emp.fullName || emp.username || '').toLowerCase().includes(q) ||
+                          String(emp.department || '').toLowerCase().includes(q)
+                        )
+                      })
+                      if (filteredEmps.length === 0) {
+                        return <div className="create-group-empty">No matching colleagues</div>
+                      }
+                      return filteredEmps.map((emp) => {
+                        const empId = emp.id || emp._id
+                        const empName = emp.fullName || emp.username || 'User'
+                        const checked = selectedGroupMembers.includes(empId)
+                        return (
+                          <button
+                            key={empId}
+                            type="button"
+                            className={`create-group-row ${checked ? 'is-selected' : ''}`}
+                            onClick={() => {
+                              setSelectedGroupMembers((prev) =>
+                                checked ? prev.filter((id) => id !== empId) : [...prev, empId]
+                              )
+                            }}
+                          >
+                            <span className="create-group-avatar">
+                              {empName.charAt(0).toUpperCase()}
+                            </span>
+                            <span className="create-group-row-name">{empName}</span>
+                            {emp.department && (
+                              <span className="create-group-dept-pill">{emp.department}</span>
+                            )}
+                            <span className="create-group-check">
+                              <Check size={11} strokeWidth={3} />
+                            </span>
+                          </button>
+                        )
+                      })
+                    })()}
+                  </div>
+                </div>
+
+                {canCreateClientGroup ? (
+                  <div className="create-group-field">
+                    <div className="create-group-label-row">
+                      <span className="create-group-label">
+                        <span>Add Clients</span>
+                        <span className="create-group-count-pill">
+                          {selectedGroupClients.length} selected
+                        </span>
+                      </span>
+                      {selectedGroupClients.length > 0 && (
+                        <button
+                          type="button"
+                          className="create-group-clear-btn"
+                          onClick={() => setSelectedGroupClients([])}
+                        >
+                          Clear all
+                        </button>
+                      )}
+                    </div>
+
+                    {selectedGroupClients.length > 0 && (
+                      <div className="create-group-chips">
+                        {selectedGroupClients.map((cid) => {
+                          const cl = groupEligibleClients.find((c) => Number(c.id) === Number(cid))
+                          if (!cl) return null
+                          return (
+                            <span key={cid} className="create-group-chip">
+                              <span>{cl.name}</span>
+                              <button
+                                type="button"
+                                className="create-group-chip-x"
+                                onClick={() => setSelectedGroupClients((prev) => prev.filter((x) => x !== cid))}
+                                aria-label={`Remove ${cl.name}`}
+                              >
+                                <X size={12} />
+                              </button>
+                            </span>
+                          )
+                        })}
+                      </div>
+                    )}
+
+                    <div className="create-group-list create-group-list-clients">
+                      {groupEligibleClients.length === 0 ? (
+                        <div className="create-group-empty">No clients available</div>
+                      ) : (
+                        groupEligibleClients.map((cl) => {
+                          const cid = Number(cl.id)
+                          const checked = selectedGroupClients.includes(cid)
+                          return (
+                            <button
+                              key={cid}
+                              type="button"
+                              className={`create-group-row ${checked ? 'is-selected' : ''}`}
+                              onClick={() => {
+                                setSelectedGroupClients((prev) =>
+                                  checked ? prev.filter((id) => id !== cid) : [...prev, cid]
+                                )
+                              }}
+                            >
+                              <span className="create-group-avatar">
+                                <Building2 size={13} />
+                              </span>
+                              <span className="create-group-row-name">{cl.name}</span>
+                              <span className="create-group-check">
+                                <Check size={11} strokeWidth={3} />
+                              </span>
+                            </button>
+                          )
+                        })
+                      )}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="create-group-notice">
+                    Only Department Head, Admin, or Super Admin can create a group with clients.
                   </div>
                 )}
               </div>
 
-              <div className="onboarding-modal-actions">
+              <div className="create-group-footer">
                 <button
                   type="button"
-                  className="btn-dash-action"
+                  className="create-group-btn-cancel"
                   onClick={() => setShowNewChannelModal(false)}
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  className="btn-dash-primary"
+                  className="create-group-btn-submit"
                   disabled={creatingChannel || !newChannelTitle.trim()}
-                  style={{ background: 'var(--teams-purple)', borderColor: 'var(--teams-purple-dark)' }}
                 >
-                  <span>{creatingChannel ? 'Creating...' : isGroupMode ? 'Create Group' : 'Create Channel'}</span>
+                  {creatingChannel ? 'Creating...' : 'Create Group'}
                 </button>
               </div>
             </form>

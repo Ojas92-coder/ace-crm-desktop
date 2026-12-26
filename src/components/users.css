@@ -707,10 +707,10 @@ input[type="file"]{
   color: #c2410c;
 }
 
-/* Main 2-Column Grid */
+/* Main Full-Width Layout */
 .te-main-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) 365px;
+  grid-template-columns: 1fr;
   gap: 18px;
   align-items: start;
 }
@@ -837,6 +837,7 @@ input[type="file"]{
 .te-dept-pill.d-graphics { background: #fce7f3; color: #be185d; }
 .te-dept-pill.d-website { background: #dcfce7; color: #15803d; }
 .te-dept-pill.d-sales { background: #fef9c3; color: #a16207; }
+.te-dept-pill.d-hr { background: #cffafe; color: #0e7490; }
 
 .te-status-active {
   color: #059669;
@@ -914,14 +915,34 @@ input[type="file"]{
 }
 
 .te-dept-choice {
-  padding: 5px 10px;
+  padding: 5px 11px;
   border-radius: 999px;
-  border: 1px solid #e5e7eb;
+  border: 1px solid #e2e8f0;
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 650;
   cursor: pointer;
-  background: #f9fafb;
-  color: #374151;
+  background: #f8fafc;
+  color: #334155;
+  transition: all 0.15s ease;
+}
+
+.te-dept-choice:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.te-dept-choice.d-social { background: #e0f2fe; border-color: #bae6fd; color: #0369a1; }
+.te-dept-choice.d-ops { background: #f1f5f9; border-color: #cbd5e1; color: #334155; }
+.te-dept-choice.d-ad { background: #fef3c7; border-color: #fde68a; color: #b45309; }
+.te-dept-choice.d-video { background: #ede9fe; border-color: #ddd6fe; color: #6d28d9; }
+.te-dept-choice.d-graphics { background: #fce7f3; border-color: #fbcfe8; color: #be185d; }
+.te-dept-choice.d-website { background: #dcfce7; border-color: #bbf7d0; color: #15803d; }
+.te-dept-choice.d-sales { background: #fef9c3; border-color: #fde047; color: #854d0e; }
+.te-dept-choice.d-hr { background: #cffafe; border-color: #a5f3fc; color: #0e7490; }
+
+.te-dept-choice.active {
+  box-shadow: 0 0 0 2px #2563eb, 0 3px 10px rgba(37, 99, 235, 0.18);
+  border-color: #2563eb;
 }
 
 .te-dept-choice.active {
@@ -1035,4 +1056,121 @@ input[type="file"]{
   .te-main-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Add / Edit Employee Popup Modal */
+.te-modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  z-index: 1200;
+}
+
+.te-modal {
+  width: min(740px, 100%);
+  max-height: 90vh;
+  background: #ffffff;
+  border: 1px solid #e5e7eb;
+  border-radius: 16px;
+  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.28);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.te-modal .te-check-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  justify-content: flex-start;
+  cursor: pointer;
+}
+
+.te-modal .te-check-row input[type="checkbox"] {
+  width: 16px !important;
+  height: 16px !important;
+  flex-shrink: 0;
+  margin: 0;
+  accent-color: #2563eb;
+}
+
+.te-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  background: linear-gradient(135deg, #eff6ff 0%, #f8fafc 100%);
+  border-bottom: 1px solid #e2e8f0;
+  flex-shrink: 0;
+}
+
+.te-modal .te-field input,
+.te-modal .te-field select {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.te-modal .te-field input:focus,
+.te-modal .te-field select:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+}
+
+.te-modal .te-form-actions {
+  margin-top: 4px;
+  padding-top: 12px;
+  border-top: 1px solid #e5e7eb;
+}
+
+.te-modal .te-btn-primary {
+  background: linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%);
+  box-shadow: 0 4px 12px rgba(37, 99, 235, 0.25);
+}
+
+.te-modal-head .te-form-title {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #111827;
+}
+
+.te-modal-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.te-modal-close {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #6b7280;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.te-modal-close:hover {
+  background: #f3f4f6;
+  color: #111827;
+  border-color: #e5e7eb;
+}
+
+.te-modal-body {
+  padding: 18px 22px 20px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: #d1d5db transparent;
 }

@@ -283,6 +283,11 @@ export default function ClientPortal() {
   const [previewTask, setPreviewTask] = useState(null)
   const [homeReqFilter, setHomeReqFilter] = useState('all') // 'all' | 'website'
   const [selectedChatManagerId, setSelectedChatManagerId] = useState('')
+  const [portalGroups, setPortalGroups] = useState([])
+  const [selectedChatGroupId, setSelectedChatGroupId] = useState('')
+  const [groupMessages, setGroupMessages] = useState([])
+  const [groupChatInput, setGroupChatInput] = useState('')
+  const [sendingGroup, setSendingGroup] = useState(false)
   const chatMessagesEndRef = useRef(null)
   const chatFileInputRef = useRef(null)
   const [feedbackTarget, setFeedbackTarget] = useState(null)
@@ -413,7 +418,22 @@ export default function ClientPortal() {
       }
       setClient(myClient)
       const monthKey = new Date().toISOString().slice(0, 7)
-      const feedRes = await authFetch(`/api/clients/${myClient.id}/portal-feed?monthKey=${monthKey}`)
+      const [feedRes, groupsRes] = await Promise.all([
+        authFetch(`/api/clients/${myClient.id}/portal-feed?monthKey=${monthKey}`),
+        authFetch(`/api/clients/${myClient.id}/portal-groups`).catch(() => null),
+      ])
+      if (groupsRes && groupsRes.ok) {
+        const gd = await groupsRes.json()
+        setPortalGroups(Array.isArray(gd.groups) ? gd.groups : [])
+      }
+      if (selectedChatGroupId) {
+        authFetch(`/api/clients/${myClient.id}/portal-groups/${selectedChatGroupId}/messages`)
+          .then((r) => (r.ok ? r.json() : null))
+          .then((gm) => {
+            if (gm && Array.isArray(gm.messages)) setGroupMessages(gm.messages)
+          })
+          .catch(() => {})
+      }
       if (feedRes.ok) {
         const feed = await feedRes.json()
         setDeliverables(Array.isArray(feed.deliverables) ? feed.deliverables : [])
@@ -912,6 +932,45 @@ export default function ClientPortal() {
   async function uploadChatAttachmentBatch(jobs) {
     for (const job of jobs) {
       await uploadChatAttachment(job)
+    }
+  }
+
+  async function handleSelectChatGroup(groupId) {
+    if (!client) return
+    setChatError('')
+    setSelectedChatGroupId(String(groupId))
+    try {
+      const res = await authFetch(`/api/clients/${client.id}/portal-groups/${groupId}/messages`)
+      if (res.ok) {
+        const data = await res.json()
+        setGroupMessages(Array.isArray(data.messages) ? data.messages : [])
+      }
+    } catch {}
+  }
+
+  async function handleSendGroupMessage(e) {
+    e.preventDefault()
+    if (!client || !selectedChatGroupId || !groupChatInput.trim()) return
+    const text = groupChatInput.trim()
+    setSendingGroup(true)
+    setChatError('')
+    try {
+      const res = await authFetch(`/api/clients/${client.id}/portal-groups/${selectedChatGroupId}/messages`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: text }),
+      })
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}))
+        throw new Error(d.message || d.error || 'Failed to send message')
+      }
+      setGroupChatInput('')
+      await handleSelectChatGroup(selectedChatGroupId)
+      loadPortal(true)
+    } catch (err) {
+      setChatError(err.message || 'Failed to send message')
+    } finally {
+      setSendingGroup(false)
     }
   }
 
@@ -2735,7 +2794,7 @@ export default function ClientPortal() {
                       const departments = Array.isArray(dealer.client_departments) && dealer.client_departments.length > 0
                         ? dealer.client_departments.join(', ')
                         : (dealer.department || 'Client dealer')
-                      const active = selectedChatManagerId === dealerId
+                      const active = !selectedChatGroupId && selectedChatManagerId === dealerId
                       const initials = String(dealer.name || 'D')
                         .trim()
                         .split(/\s+/)
@@ -2758,6 +2817,7 @@ export default function ClientPortal() {
                           className={`cp-chat-contact ${active ? 'is-active' : ''}`}
                           onClick={() => {
                             setChatError('')
+                            setSelectedChatGroupId('')
                             setSelectedChatManagerId(dealerId)
                           }}
                           aria-current={active ? 'page' : undefined}
@@ -2789,10 +2849,126 @@ export default function ClientPortal() {
                     <p>{dealHandlers.length ? 'No dealers match your search.' : 'No client dealer is assigned yet.'}</p>
                   </div>
                 )}
+
+                {portalGroups.length > 0 && (
+                  <>
+                    <div className="cp-chat-contacts-head" style={{ marginTop: 14 }}>
+                      <strong>Groups</strong>
+                      <span>{portalGroups.length}</span>
+                    </div>
+                    <div className="cp-chat-contact-list">
+                      {portalGroups
+                        .filter((g) => {
+                          const q = chatSearch.trim().toLowerCase()
+                          if (!q) return true
+                          return String(g.title || '').toLowerCase().includes(q)
+                        })
+                        .map((grp) => {
+                          const active = String(selectedChatGroupId) === String(grp.id)
+                          const initials = String(grp.title || 'G')
+                            .trim()
+                            .split(/\s+/)
+                            .map((p) => p[0])
+                            .join('')
+                            .slice(0, 2)
+                            .toUpperCase()
+                          return (
+                            <button
+                              key={`grp-${grp.id}`}
+                              type="button"
+                              className={`cp-chat-contact ${active ? 'is-active' : ''}`}
+                              onClick={() => handleSelectChatGroup(grp.id)}
+                              aria-current={active ? 'page' : undefined}
+                            >
+                              <span className="cp-chat-avatar" style={{ background: '#4f46e5', color: '#ffffff' }}>
+                                {initials || 'G'}
+                              </span>
+                              <span className="cp-chat-contact-copy">
+                                <span className="cp-chat-contact-name">{grp.title}</span>
+                                <span className="cp-chat-contact-dept">
+                                  Group · {grp.members?.length || 0} members
+                                </span>
+                                <span className="cp-chat-contact-preview">
+                                  {grp.latestMessage || 'Open group chat'}
+                                </span>
+                              </span>
+                            </button>
+                          )
+                        })}
+                    </div>
+                  </>
+                )}
               </aside>
 
               <div className="cp-chat-conversation">
-                {activeChatDealer ? (
+                {selectedChatGroupId && portalGroups.some((g) => String(g.id) === String(selectedChatGroupId)) ? (() => {
+                  const activeGroup = portalGroups.find((g) => String(g.id) === String(selectedChatGroupId))
+                  const memberNames = (activeGroup?.members || []).map((m) => m.name).filter(Boolean).join(', ')
+                  return (
+                    <>
+                      <header className="cp-chat-conversation-head">
+                        <span className="cp-chat-avatar cp-chat-avatar-large" style={{ background: '#4f46e5', color: '#ffffff' }}>
+                          {String(activeGroup?.title || 'G').trim().slice(0, 2).toUpperCase()}
+                        </span>
+                        <div>
+                          <h4>{activeGroup?.title}</h4>
+                          <span>{memberNames || `${activeGroup?.members?.length || 0} members`}</span>
+                        </div>
+                        <span className="cp-chat-authorized"><span /> Group</span>
+                      </header>
+
+                      <div className="cp-chat-thread" aria-live="polite">
+                        {groupMessages.length === 0 ? (
+                          <div className="cp-chat-empty-thread">
+                            <span><Users size={23} /></span>
+                            <strong>Group conversation</strong>
+                            <p>Send a message to {activeGroup?.title}. Everyone in this group will see it.</p>
+                          </div>
+                        ) : (
+                          groupMessages.map((gm) => {
+                            const isMine = Number(gm.sender_id) === Number(currentUser?.id)
+                            const ts = gm.created_at
+                              ? new Date(gm.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
+                              : ''
+                            return (
+                              <div key={gm.id} className={`cp-chat-message-row ${isMine ? 'is-mine' : 'is-theirs'}`}>
+                                <div className={`cp-chat-message ${isMine ? 'is-mine' : 'is-theirs'}`}>
+                                  {!isMine && <span className="cp-chat-message-author">{gm.sender_name || 'Member'}</span>}
+                                  {gm.text && <p>{gm.text}</p>}
+                                  {ts && <time>{ts}</time>}
+                                </div>
+                              </div>
+                            )
+                          })
+                        )}
+                      </div>
+
+                      <form className="cp-chat-composer" onSubmit={handleSendGroupMessage}>
+                        {chatError && <p className="cp-chat-error" role="alert">{chatError}</p>}
+                        <div className="cp-chat-composer-row">
+                          <textarea
+                            rows={2}
+                            value={groupChatInput}
+                            onChange={(e) => setGroupChatInput(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && !e.shiftKey) {
+                                e.preventDefault()
+                                handleSendGroupMessage(e)
+                              }
+                            }}
+                            aria-label={`Message ${activeGroup?.title}`}
+                            maxLength={5000}
+                            disabled={sendingGroup}
+                          />
+                          <button type="submit" disabled={sendingGroup || !groupChatInput.trim()}>
+                            <Send size={15} />
+                            <span>{sendingGroup ? 'Sending' : 'Send'}</span>
+                          </button>
+                        </div>
+                      </form>
+                    </>
+                  )
+                })() : activeChatDealer ? (
                   <>
                     <header className="cp-chat-conversation-head">
                       <span className="cp-chat-avatar cp-chat-avatar-large">

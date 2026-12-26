@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Plus, AlertTriangle } from 'lucide-react';
+import { Plus, AlertTriangle, Globe } from 'lucide-react';
 import { authFetch } from '../utils/api';
 import auth from '../utils/auth';
 import TaskCreate from '../components/TaskCreate';
@@ -407,8 +407,34 @@ export default function DepartmentBoards({ collapsed }) {
                         className={`kanban-card ${task.is_escalation ? 'is-escalation' : ''}`}
                         style={{ cursor: 'default' }}
                       >
-                        <div className="kanban-card-top">
+                        <div className="kanban-card-top" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
                           <span>{clientName}</span>
+                          {(task.client_website || task.clientWebsite) && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                window.open(task.client_website || task.clientWebsite, '_blank', 'noopener,noreferrer');
+                              }}
+                              title={task.client_website || task.clientWebsite}
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                                padding: '2px 7px',
+                                borderRadius: 999,
+                                border: '1px solid rgba(14, 165, 233, 0.3)',
+                                background: 'rgba(14, 165, 233, 0.1)',
+                                color: '#0284c7',
+                                fontSize: 10.5,
+                                fontWeight: 650,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <Globe size={10} />
+                              <span>Website</span>
+                            </button>
+                          )}
                         </div>
 
                         {task.is_escalation ? (
