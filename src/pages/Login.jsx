@@ -244,24 +244,7 @@ export default function Login() {
   return (
     <div className="ace-login-shell">
       {/* Left Branding Panel */}
-      <aside className="ace-login-left">
-        <div className="ace-login-brand">
-          <div style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            background: '#ffffff',
-            padding: '8px 16px',
-            borderRadius: 12,
-            boxShadow: '0 4px 14px rgba(0, 0, 0, 0.22)'
-          }}>
-            <img
-              src="./ace-logo.png"
-              alt="Ace Marketing Solutions"
-              style={{ height: 34, width: 'auto', display: 'block', objectFit: 'contain' }}
-            />
-          </div>
-        </div>
-
+      <aside className="ace-login-left" style={{ justifyContent: 'center' }}>
         <div className="ace-login-hero">
           <div className="ace-login-logo-pill">
             <img src={aceLogo} alt="Ace Marketing Solutions" />
@@ -272,12 +255,6 @@ export default function Login() {
             projects moving through production and approvals, while clients view live brand
             deliverables and message their team in a private portal.
           </p>
-        </div>
-
-        <div className="ace-login-foot">
-          Every sign-in is logged · sessions expire after 12 hours
-          <br />
-          Client portal accounts stay private to their own brand workspace
         </div>
       </aside>
 

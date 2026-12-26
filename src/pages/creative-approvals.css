@@ -299,9 +299,9 @@
 }
 
 .ca-thumb {
-  width: 96px;
-  min-height: 112px;
-  border-radius: 10px;
+  width: 156px;
+  min-height: 156px;
+  border-radius: 12px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -312,17 +312,109 @@
   text-align: center;
   flex-shrink: 0;
   cursor: pointer;
-  border: none;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  position: relative;
+  overflow: hidden;
+  transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ca-thumb:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.12);
+}
+
+.ca-thumb.has-media {
+  background: #0f172a !important;
+  padding: 8px;
+}
+
+.ca-thumb-media {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ca-thumb-label {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.ca-thumb.has-media .ca-thumb-label {
+  background: rgba(15, 23, 42, 0.76);
+  color: #ffffff;
+  padding: 4px 10px;
+  border-radius: 999px;
+  backdrop-filter: blur(4px);
+  font-size: 11px;
+  font-weight: 700;
 }
 
 .ca-thumb.video {
-  background: #ede9fe;
-  color: #6d28d9;
+  background: radial-gradient(circle at 25% 20%, rgba(139, 92, 246, 0.22), transparent 60%),
+    linear-gradient(155deg, #f5f3ff 0%, #ede9fe 55%, #e0e7ff 100%);
+  color: #5b21b6;
+  border: 1.5px dashed rgba(124, 58, 237, 0.35);
 }
 
 .ca-thumb.graphics {
-  background: #fce7f3;
+  background: radial-gradient(circle at 25% 20%, rgba(236, 72, 153, 0.2), transparent 60%),
+    linear-gradient(155deg, #fdf2f8 0%, #fce7f3 55%, #fae8ff 100%);
+  color: #9d174d;
+  border: 1.5px dashed rgba(219, 39, 119, 0.32);
+}
+
+.ca-thumb-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 6px;
+}
+
+.ca-thumb-empty-icon {
+  width: 46px;
+  height: 46px;
+  border-radius: 14px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.08);
+  margin-bottom: 2px;
+}
+
+.ca-thumb.video .ca-thumb-empty-icon {
+  color: #6d28d9;
+  border: 1px solid rgba(124, 58, 237, 0.22);
+}
+
+.ca-thumb.graphics .ca-thumb-empty-icon {
   color: #be185d;
+  border: 1px solid rgba(219, 39, 119, 0.22);
+}
+
+.ca-thumb-empty-title {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.ca-thumb-empty-sub {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.72);
+  opacity: 0.85;
 }
 
 .ca-card-body {

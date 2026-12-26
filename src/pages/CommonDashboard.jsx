@@ -104,29 +104,28 @@ export default function CommonDashboard({ collapsed }) {
         </div>
       </header>
       {/* 1. Top Red Escalation Alert Banner */}
-      {escalations.length > 0 && (
-        <div className="cd-escalation-banner">
-          <div className="cd-esc-left">
-            <span className="cd-esc-count">
-              {escalations.length} open {escalations.length === 1 ? 'escalation' : 'escalations'}
-            </span>
-            <span className="cd-esc-items">
-              {escalations
-                .slice(0, 3)
-                .map((e) => `${e.clientName} ${e.elapsed}`)
-                .join(' · ')}{' '}
-              — all managers are reminded every hour
-            </span>
-          </div>
-          <button
-            type="button"
-            className="cd-esc-open-btn"
-            onClick={() => navigate('/ace/escalations')}
-          >
-            Open →
-          </button>
+      <div className="cd-escalation-banner">
+        <div className="cd-esc-left">
+          <span className="cd-esc-count">
+            {escalations.length} open {escalations.length === 1 ? 'escalation' : 'escalations'}
+          </span>
+          <span className="cd-esc-items">
+            {escalations.length > 0
+              ? `${escalations
+                  .slice(0, 3)
+                  .map((e) => `${e.clientName} ${e.elapsed}`)
+                  .join(' · ')} — all managers are reminded every hour`
+              : 'All P0 client escalations appear here · SLA: 4h · all managers are reminded every hour'}
+          </span>
         </div>
-      )}
+        <button
+          type="button"
+          className="cd-esc-open-btn"
+          onClick={() => navigate('/ace/escalations')}
+        >
+          Open →
+        </button>
+      </div>
 
       {/* 2. Top 5 KPI Cards */}
       <section className="cd-kpi-grid">

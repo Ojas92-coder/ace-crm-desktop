@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react'
-import { RefreshCw, Film, Image as ImageIcon, EyeOff, Eye, ShieldCheck, X } from 'lucide-react'
-import { authFetch } from '../utils/api'
+import { RefreshCw, Film, Image as ImageIcon, EyeOff, Eye, ShieldCheck, X, Play } from 'lucide-react'
+import { authFetch, resolveUrl } from '../utils/api'
 import auth from '../utils/auth'
+import { buildAuthenticatedDriveStreamUrl } from '../utils/driveUpload'
 import TaskAttachmentsBar from '../components/TaskAttachmentsBar'
 import './creative-approvals.css'
 
@@ -21,6 +22,43 @@ const VIEW_ROLES = [
   { id: 'pritam', label: 'Pritam', stage: 'step_3_final_check' },
   { id: 'twinkle', label: 'Twinkle', stage: 'all' },
 ]
+
+function extractDriveId(rawUrl = '') {
+  const s = String(rawUrl || '')
+  const m1 = s.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)
+  if (m1) return m1[1]
+  const m2 = s.match(/[?&]id=([a-zA-Z0-9_-]+)/)
+  if (m2) return m2[1]
+  return ''
+}
+
+function resolvePreviewMedia(att) {
+  if (!att) return { url: '', kind: 'none' }
+  const name = String(att.originalName || att.filename || att.name || att.url || '').toLowerCase()
+  const mime = String(att.mimetype || '').toLowerCase()
+  const isVideo =
+    mime.startsWith('video/') || /\.(mp4|mov|webm|m4v|mkv|avi)(\?|#|$)/i.test(name)
+  const isImage =
+    mime.startsWith('image/') || /\.(png|jpe?g|webp|gif|svg|bmp|avif)(\?|#|$)/i.test(name)
+  const kind = isVideo ? 'video' : isImage ? 'image' : 'none'
+  if (kind === 'none') return { url: '', kind: 'none' }
+
+  const driveId = att.driveFileId || extractDriveId(att.url || att.playUrl)
+  if (driveId) {
+    return {
+      url: buildAuthenticatedDriveStreamUrl(driveId, att.originalName || att.filename || ''),
+      kind,
+    }
+  }
+  const raw = att.dbStreamUrl || att.playUrl || att.url || ''
+  if (!raw) return { url: '', kind: 'none' }
+  if (raw.startsWith('/api/')) {
+    const token = auth.getToken() || ''
+    const sep = raw.includes('?') ? '&' : '?'
+    return { url: resolveUrl(token ? `${raw}${sep}token=${encodeURIComponent(token)}` : raw), kind }
+  }
+  return { url: raw.startsWith('http') ? raw : resolveUrl(raw), kind }
+}
 
 function formatRelativeOrTime(value) {
   if (!value) return 'recently'
@@ -547,6 +585,12 @@ export default function Approvals({ collapsed }) {
               const uploadedVersions = buildUploadedVersions(item)
               const versionNum = Math.max(uploadedVersions.length, Number(item.rejection_count || 0) + 1)
               const isPreviewOpen = previewItem === item.id
+              const primaryAtt =
+                uploadedVersions[0]?.attachment ||
+                briefAtts.find((a) => resolvePreviewMedia(a).kind !== 'none') ||
+                briefAtts[0] ||
+                null
+              const previewMedia = resolvePreviewMedia(primaryAtt)
 
               const isReturned = item.current_stage === 'returned' || item.current_stage === 'rejected'
 
@@ -557,12 +601,42 @@ export default function Approvals({ collapsed }) {
                 >
                   <button
                     type="button"
-                    className={`ca-thumb ${isVideo ? 'video' : 'graphics'}`}
+                    className={`ca-thumb ${isVideo ? 'video' : 'graphics'} ${previewMedia.url ? 'has-media' : ''}`}
                     onClick={() => setPreviewItem(isPreviewOpen ? null : item.id)}
                     title="Click to play / view file"
                   >
-                    {isVideo ? <Film size={20} style={{ marginBottom: 8 }} /> : <ImageIcon size={20} style={{ marginBottom: 8 }} />}
-                    <span>{isVideo ? '9:16 reel' : 'Post / asset'}</span>
+                    {previewMedia.url && previewMedia.kind === 'video' && (
+                      <video
+                        src={`${previewMedia.url}#t=0.5`}
+                        muted
+                        playsInline
+                        preload="metadata"
+                        className="ca-thumb-media"
+                      />
+                    )}
+                    {previewMedia.url && previewMedia.kind === 'image' && (
+                      <img
+                        src={previewMedia.url}
+                        alt={item.task_title || 'Creative preview'}
+                        className="ca-thumb-media"
+                      />
+                    )}
+                    {!previewMedia.url ? (
+                      <div className="ca-thumb-empty">
+                        <div className="ca-thumb-empty-icon">
+                          {isVideo ? <Film size={22} /> : <ImageIcon size={22} />}
+                        </div>
+                        <span className="ca-thumb-empty-title">
+                          {isVideo ? '9:16 Reel' : 'Post / Asset'}
+                        </span>
+                        <span className="ca-thumb-empty-sub">No media yet</span>
+                      </div>
+                    ) : (
+                      <span className="ca-thumb-label">
+                        {previewMedia.kind === 'video' && <Play size={11} fill="currentColor" />}
+                        {isVideo ? '9:16 reel' : 'Post / asset'}
+                      </span>
+                    )}
                   </button>
 
                   <div className="ca-card-body">
