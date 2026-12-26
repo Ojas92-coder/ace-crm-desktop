@@ -40,6 +40,7 @@ import './sidebar.css'
 import api from '../utils/api'
 import auth from '../utils/auth'
 import ThemeToggle from './ThemeToggle'
+import aceAppLogo from '../assets/ace-app-logo.png'
 import { ACE_OS_TOP_AI, ACE_OS_SECTIONS } from '../config/aceOsMenu'
 
 const ICON_MAP = {
