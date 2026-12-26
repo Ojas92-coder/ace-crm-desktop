@@ -18,8 +18,12 @@ import {
   MessageCircle,
   KeyRound,
   Clock,
+  Lock,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import api from '../utils/api';
+import auth from '../utils/auth';
 import BuildApprovalTeamPage from './BuildApprovalTeamPage';
 import '../components/dashboard.css';
 
@@ -98,6 +102,18 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   const [waVerifyToken, setWaVerifyToken] = useState('');
   const [waPhoneId, setWaPhoneId] = useState('');
   const [waAccessToken, setWaAccessToken] = useState('');
+
+  // Super Admin Delete All Data states
+  const currentUser = auth.getUser();
+  const isSuperAdmin = String(currentUser?.role || '').toLowerCase() === 'superadmin';
+  const [showPurgeModal, setShowPurgeModal] = useState(false);
+  const [purgeConfirmChecked, setPurgeConfirmChecked] = useState(false);
+  const [purgeConfirmText, setPurgeConfirmText] = useState('');
+  const [purgePassword, setPurgePassword] = useState('');
+  const [showPurgePassword, setShowPurgePassword] = useState(false);
+  const [purgingAllData, setPurgingAllData] = useState(false);
+  const [purgeError, setPurgeError] = useState('');
+  const [purgeSuccess, setPurgeSuccess] = useState('');
   const [savingWa, setSavingWa] = useState(false);
 
   useEffect(() => {
@@ -115,6 +131,40 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
       return <BuildApprovalTeamPage collapsed={collapsed} onBack={() => setActiveSection('home')} />;
     }
 
+    const handlePurgeAllData = async (e) => {
+      e.preventDefault();
+      setPurgeError('');
+      if (!purgeConfirmChecked) {
+        setPurgeError('Please confirm that you understand this action is permanent.');
+        return;
+      }
+      if (purgeConfirmText.trim() !== 'DELETE ALL DATA') {
+        setPurgeError('Please type DELETE ALL DATA exactly to confirm.');
+        return;
+      }
+      if (!purgePassword) {
+        setPurgeError('Super Admin password is required.');
+        return;
+      }
+
+      setPurgingAllData(true);
+      try {
+        const res = await api.post('/api/security/purge-all-data', {
+          password: purgePassword,
+          confirmText: purgeConfirmText.trim(),
+        });
+        setPurgeSuccess(res.message || 'All data deleted from Primary & Backup DB (users preserved).');
+        setShowPurgeModal(false);
+        setPurgePassword('');
+        setPurgeConfirmText('');
+        setPurgeConfirmChecked(false);
+      } catch (err) {
+        setPurgeError(err.message || 'Failed to delete all data.');
+      } finally {
+        setPurgingAllData(false);
+      }
+    };
+
     return (
       <div className={`dashboard-container ${collapsed ? 'collapsed-main' : ''}`} style={{ padding: '24px 28px 48px' }}>
         <header className="page-header-v2">
@@ -128,6 +178,37 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
             </p>
           </div>
         </header>
+
+        {purgeSuccess && (
+          <div
+            style={{
+              marginTop: 14,
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 12,
+              background: '#ecfdf5',
+              color: '#065f46',
+              border: '1px solid #a7f3d0',
+              padding: '12px 16px',
+              borderRadius: 12,
+              fontSize: 13,
+              fontWeight: 600,
+            }}
+          >
+            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <CheckCircle2 size={16} />
+              {purgeSuccess}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPurgeSuccess('')}
+              style={{ border: 'none', background: 'transparent', color: '#065f46', cursor: 'pointer', fontWeight: 700 }}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         <div
           style={{
@@ -212,7 +293,280 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
               </span>
             </div>
           </div>
+
+          {isSuperAdmin && (
+            <div
+              style={{
+                background: 'linear-gradient(155deg, rgba(239, 68, 68, 0.05) 0%, var(--card) 70%)',
+                border: '1.5px solid rgba(239, 68, 68, 0.35)',
+                borderRadius: 16,
+                padding: 20,
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 14,
+                boxShadow: 'var(--shadow-sm)',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+                  <div
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 12,
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      color: '#dc2626',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <Trash2 size={21} />
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 800,
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: 'rgba(239, 68, 68, 0.12)',
+                      color: '#dc2626',
+                    }}
+                  >
+                    DANGER ZONE
+                  </span>
+                </div>
+
+                <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 750, color: '#dc2626' }}>
+                  Delete All Data
+                </h3>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                  Clear all operational data from both <strong>Primary &amp; Backup DB</strong>. Only the <code>users</code> table is preserved so all users can still log in.
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPurgeError('');
+                    setPurgeConfirmChecked(false);
+                    setPurgeConfirmText('');
+                    setPurgePassword('');
+                    setShowPurgePassword(false);
+                    setShowPurgeModal(true);
+                  }}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 7,
+                    padding: '9px 15px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: '#dc2626',
+                    color: '#ffffff',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    boxShadow: '0 4px 12px rgba(220, 38, 38, 0.25)',
+                  }}
+                >
+                  <Trash2 size={14} />
+                  <span>Delete All Data</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
+
+        {showPurgeModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1200,
+              background: 'rgba(15, 23, 42, 0.6)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 20,
+            }}
+          >
+            <form
+              onSubmit={handlePurgeAllData}
+              style={{
+                width: '100%',
+                maxWidth: 480,
+                background: 'var(--card)',
+                border: '1.5px solid rgba(239, 68, 68, 0.35)',
+                borderRadius: 18,
+                padding: 24,
+                boxShadow: '0 24px 48px rgba(15, 23, 42, 0.28)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 16,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                <div
+                  style={{
+                    width: 44,
+                    height: 44,
+                    borderRadius: 12,
+                    background: 'rgba(239, 68, 68, 0.14)',
+                    color: '#dc2626',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  <AlertTriangle size={22} />
+                </div>
+                <div>
+                  <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>
+                    Confirm Delete All Data
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                    Wipes both Primary DB &amp; Backup DB (keeps <code>users</code> table only)
+                  </p>
+                </div>
+              </div>
+
+              <div
+                style={{
+                  background: 'rgba(239, 68, 68, 0.08)',
+                  border: '1px solid rgba(239, 68, 68, 0.24)',
+                  borderRadius: 12,
+                  padding: '11px 14px',
+                  fontSize: 12.5,
+                  color: '#b91c1c',
+                  lineHeight: 1.5,
+                }}
+              >
+                <strong>Warning:</strong> Tasks, Clients, Approvals, Chat, Content Calendar, Media, Sales, Leads, and Logs will be permanently erased from both databases. Only user login accounts remain.
+              </div>
+
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 9, fontSize: 12.5, color: 'var(--text)', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={purgeConfirmChecked}
+                  onChange={(e) => setPurgeConfirmChecked(e.target.checked)}
+                  style={{ marginTop: 2 }}
+                />
+                <span>I understand this permanently deletes all data from Primary and Backup databases.</span>
+              </label>
+
+              <label style={fieldLabelStyle}>
+                <span>Type <code>DELETE ALL DATA</code> to confirm</span>
+                <input
+                  type="text"
+                  value={purgeConfirmText}
+                  onChange={(e) => setPurgeConfirmText(e.target.value)}
+                  placeholder="DELETE ALL DATA"
+                  style={inputStyle}
+                  autoComplete="off"
+                />
+              </label>
+
+              <label style={fieldLabelStyle}>
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Lock size={12} /> Super Admin Password *
+                </span>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showPurgePassword ? 'text' : 'password'}
+                    value={purgePassword}
+                    onChange={(e) => setPurgePassword(e.target.value)}
+                    placeholder="Enter your Super Admin password"
+                    style={{ ...inputStyle, paddingRight: 38 }}
+                    autoComplete="current-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPurgePassword((p) => !p)}
+                    aria-label={showPurgePassword ? 'Hide password' : 'Show password'}
+                    style={{
+                      position: 'absolute',
+                      right: 10,
+                      top: '50%',
+                      transform: 'translateY(-50%)',
+                      border: 'none',
+                      background: 'transparent',
+                      color: 'var(--muted)',
+                      cursor: 'pointer',
+                      padding: 0,
+                      display: 'inline-flex',
+                    }}
+                  >
+                    {showPurgePassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+
+              {purgeError && (
+                <div
+                  style={{
+                    background: '#fef2f2',
+                    border: '1px solid #fecaca',
+                    color: '#dc2626',
+                    borderRadius: 10,
+                    padding: '9px 12px',
+                    fontSize: 12.5,
+                    fontWeight: 600,
+                  }}
+                >
+                  {purgeError}
+                </div>
+              )}
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowPurgeModal(false)}
+                  disabled={purgingAllData}
+                  style={{
+                    padding: '9px 16px',
+                    borderRadius: 10,
+                    border: '1px solid var(--border)',
+                    background: 'var(--card-2)',
+                    color: 'var(--text)',
+                    fontSize: 13,
+                    fontWeight: 650,
+                    cursor: 'pointer',
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={purgingAllData}
+                  style={{
+                    padding: '9px 18px',
+                    borderRadius: 10,
+                    border: 'none',
+                    background: '#dc2626',
+                    color: '#ffffff',
+                    fontSize: 13,
+                    fontWeight: 700,
+                    cursor: purgingAllData ? 'not-allowed' : 'pointer',
+                    opacity: purgingAllData ? 0.65 : 1,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <Trash2 size={14} />
+                  <span>{purgingAllData ? 'Deleting All Data...' : 'Confirm & Delete All Data'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
       </div>
     );
   }
