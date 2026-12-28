@@ -163,6 +163,96 @@ export function UploadQueueProvider({ children }) {
     return qid
   }
 
+  function enqueueTeamSuggestion({
+    targetType,
+    targetUserId,
+    clientId,
+    clientName,
+    visibility,
+    title,
+    description,
+    referenceUrl,
+    category,
+    source = 'internal',
+    existingAttachments = [],
+    pendingFiles = [],
+  }) {
+    const qid = makeId()
+    const totalBytes = pendingFiles.reduce((acc, f) => acc + Number(f?.size || 0), 0)
+    const firstFile = pendingFiles[0] || null
+    setSugQueue((prev) => [
+      {
+        id: qid,
+        kind: 'team_suggestion',
+        title,
+        fileName: pendingFiles.length > 1 ? `${firstFile?.name || 'File'} (+${pendingFiles.length - 1} more)` : firstFile?.name || null,
+        fileSize: totalBytes,
+        pct: pendingFiles.length > 0 ? 0 : 100,
+        status: pendingFiles.length > 0 ? 'uploading' : 'creating',
+        error: null,
+      },
+      ...prev,
+    ])
+
+    ;(async () => {
+      try {
+        const uploadedList = [...existingAttachments]
+        if (pendingFiles.length > 0) {
+          let completedBytes = 0
+          for (const file of pendingFiles) {
+            const uploaded = await uploadFileToCrmDrive(
+              file,
+              { clientName: clientName || 'Suggestions', taskTitle: title || 'Suggestion Media' },
+              (filePct) => {
+                const overallPct =
+                  totalBytes > 0
+                    ? Math.min(99, Math.round(((completedBytes + (Number(file.size || 0) * filePct) / 100) / totalBytes) * 100))
+                    : filePct
+                setSugQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct: overallPct } : it)))
+              }
+            )
+            completedBytes += Number(file.size || 0)
+            if (uploaded) uploadedList.push(uploaded)
+          }
+        }
+
+        setSugQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct: 100, status: 'creating' } : it)))
+        const res = await authFetch('/api/suggestions', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            targetType,
+            targetUserId,
+            clientId,
+            visibility,
+            title,
+            description,
+            referenceUrl,
+            attachments: uploadedList,
+            category,
+            source,
+          }),
+        })
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) throw new Error(data.error || data.message || 'Failed to send suggestion')
+
+        setSugQueue((prev) => prev.filter((it) => it.id !== qid))
+        setQueueVersion((v) => v + 1)
+        const notice = { id: qid, kind: 'team_suggestion', text: `Suggestion "${title}" sent & delivered!` }
+        setLastDoneNotice(notice)
+        setTimeout(() => {
+          setLastDoneNotice((cur) => (cur?.id === qid ? null : cur))
+        }, 3500)
+      } catch (err) {
+        setSugQueue((prev) =>
+          prev.map((it) => (it.id === qid ? { ...it, status: 'failed', error: err.message || 'Failed' } : it))
+        )
+      }
+    })()
+
+    return qid
+  }
+
   function dismissTicketQueueItem(id) {
     setTktQueue((prev) => prev.filter((it) => it.id !== id))
   }
@@ -184,6 +274,7 @@ export function UploadQueueProvider({ children }) {
         lastDoneNotice,
         enqueueTicket,
         enqueueSuggestion,
+        enqueueTeamSuggestion,
         dismissTicketQueueItem,
         dismissSuggestionQueueItem,
       }}

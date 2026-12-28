@@ -16,6 +16,7 @@ function resolveRoute(n) {
   const type = String(n?.type || '').toLowerCase();
   if (type === 'chat_message' || type === 'chat_mention') return '/messages';
   if (type === 'content_calendar') return '/ace/content-calendar';
+  if (type === 'suggestion') return '/ace/suggestions';
   if (type === 'department_board') return '/ace/department-boards';
   if (type === 'approval_pending') return '/approvals';
   if (type === 'escalation' || type === 'escalation_sla_breach') return '/ace/escalations';

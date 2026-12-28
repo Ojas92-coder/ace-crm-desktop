@@ -206,35 +206,21 @@
   font-family: var(--font-display);
   font-weight: 800;
   font-size: 21px;
-  margin-bottom: 28px;
+  margin-bottom: 14px;
   letter-spacing: -0.5px;
   color: #FFFFFF;
   padding: 8px 12px;
   border-radius: var(--radius-md);
   display: flex;
   align-items: center;
-  gap: 10px;
-  text-transform: uppercase;
+  justify-content: space-between;
+  gap: 8px;
 }
 
 .brand-icon-zap {
   color: var(--accent);
   stroke: var(--accent);
   flex-shrink: 0;
-}
-
-.sidebar .brand::after {
-  content: 'v2.4';
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  color: var(--accent);
-  background: var(--accent-light);
-  border: 1px solid var(--border);
-  padding: 2px 6px;
-  border-radius: 4px;
-  -webkit-text-fill-color: var(--accent);
 }
 
 /* Nav Menu Items */

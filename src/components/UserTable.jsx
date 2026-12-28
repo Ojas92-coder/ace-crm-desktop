@@ -596,17 +596,19 @@ export default function UserTable({ refresh, onChange, openNewTrigger }) {
                               >
                                 <Pencil size={14} />
                               </button>
-                              <button
-                                type="button"
-                                className="te-icon-btn is-delete"
-                                title="Delete employee"
-                                onClick={(e) => {
-                                  e.stopPropagation()
-                                  handleDeleteRow(u)
-                                }}
-                              >
-                                <Trash2 size={14} />
-                              </button>
+                              {primaryRole(u) !== 'superadmin' && (
+                                <button
+                                  type="button"
+                                  className="te-icon-btn is-delete"
+                                  title="Delete employee"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    handleDeleteRow(u)
+                                  }}
+                                >
+                                  <Trash2 size={14} />
+                                </button>
+                              )}
                             </div>
                           </td>
                         )}

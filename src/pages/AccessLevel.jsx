@@ -11,6 +11,7 @@ const ADMIN_FEATURES = [
   { key: 'hr_attendance', label: 'HR & attendance', desc: 'Attendance register, late & leave logs' },
   { key: 'founder_portal', label: 'Founder portal', desc: 'Balance sheet, P&L & payroll' },
   { key: 'approval_team', label: 'Build approval team', desc: 'Approval stages & manager routing' },
+  { key: 'app_updates', label: 'App updates (.exe)', desc: 'Upload desktop .exe releases & manage app versions' },
 ]
 
 const CLIENT_FEATURES = [

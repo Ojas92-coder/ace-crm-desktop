@@ -35,6 +35,7 @@ import {
   Link2,
   Plug,
   Lock,
+  Download,
 } from 'lucide-react'
 import './sidebar.css'
 import api from '../utils/api'
@@ -73,6 +74,20 @@ const ICON_MAP = {
   lock: Lock,
   settings: Settings,
   link: Link2,
+  download: Download,
+}
+
+function compareSemver(a = '0.0.0', b = '0.0.0') {
+  const pa = String(a).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  const pb = String(b).replace(/^v/i, '').split('.').map((n) => parseInt(n, 10) || 0)
+  const len = Math.max(pa.length, pb.length, 3)
+  for (let i = 0; i < len; i += 1) {
+    const va = pa[i] || 0
+    const vb = pb[i] || 0
+    if (va > vb) return 1
+    if (va < vb) return -1
+  }
+  return 0
 }
 
 export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, onHoverCollapse }) {
@@ -86,6 +101,78 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
   const [doneTodayUnseen, setDoneTodayUnseen] = useState(0)
   const [routeNotifyCounts, setRouteNotifyCounts] = useState({})
   const [portalUnreadChatCount, setPortalUnreadChatCount] = useState(0)
+
+  // Desktop App Version & Update Bar
+  const currentAppVersion = window.aceDesktop?.appVersion || '1.0.0'
+  const [latestRelease, setLatestRelease] = useState(null)
+  const [updatingApp, setUpdatingApp] = useState(false)
+  const [updatePct, setUpdatePct] = useState(0)
+  const [updateStage, setUpdateStage] = useState('')
+
+  useEffect(() => {
+    if (!user) return undefined
+    let mounted = true
+    const checkLatestRelease = async () => {
+      try {
+        const res = await api.authFetch('/api/app-updates/latest')
+        if (!res.ok) return
+        const d = await res.json()
+        if (mounted && d?.release) {
+          setLatestRelease(d.release)
+        } else if (mounted) {
+          setLatestRelease(null)
+        }
+      } catch {}
+    }
+    checkLatestRelease()
+    const timer = setInterval(checkLatestRelease, 60000)
+    window.addEventListener('ace-app-release-updated', checkLatestRelease)
+    let unsubProgress = null
+    if (window.aceDesktop?.onUpdateProgress) {
+      unsubProgress = window.aceDesktop.onUpdateProgress((info) => {
+        if (!mounted) return
+        if (typeof info?.pct === 'number') setUpdatePct(info.pct)
+        if (info?.status === 'downloading') setUpdateStage('Downloading...')
+        else if (info?.status === 'installing') setUpdateStage('Installing...')
+      })
+    }
+    return () => {
+      mounted = false
+      clearInterval(timer)
+      window.removeEventListener('ace-app-release-updated', checkLatestRelease)
+      if (unsubProgress) unsubProgress()
+    }
+  }, [user?.id])
+
+  const hasNewUpdate = Boolean(
+    latestRelease?.version && compareSemver(latestRelease.version, currentAppVersion) > 0
+  )
+
+  const handleInstallUpdate = async () => {
+    if (!latestRelease || updatingApp) return
+    const token = auth.getToken() || ''
+    const downloadUrl = api.resolveUrl(
+      `/api/app-updates/download/${latestRelease.id}?token=${encodeURIComponent(token)}`
+    )
+    if (window.aceDesktop?.installAppUpdate) {
+      setUpdatingApp(true)
+      setUpdatePct(0)
+      setUpdateStage('Starting...')
+      try {
+        await window.aceDesktop.installAppUpdate({
+          downloadUrl,
+          fileName: latestRelease.file_name || `Ace-OS-Setup-${latestRelease.version}.exe`,
+          version: latestRelease.version,
+        })
+      } catch (err) {
+        setUpdatingApp(false)
+        setUpdateStage('')
+        window.alert(err?.message || 'Update download failed')
+      }
+    } else {
+      window.open(downloadUrl, '_blank', 'noopener')
+    }
+  }
 
   const isClientUser = String(user?.role || '').toLowerCase() === 'client'
 
@@ -334,11 +421,113 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
       onMouseLeave={() => onHoverCollapse && onHoverCollapse()}
     >
       <div className="brand">
-        <div className="brand-logo-wrap">
-          <img src="./ace-logo.png" alt="Ace Marketing Solutions" className="brand-logo-img" />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+          <div className="brand-logo-wrap">
+            <img src="./ace-logo.png" alt="Ace Marketing Solutions" className="brand-logo-img" />
+          </div>
+          <img src="./ace-mark.png" alt="Ace OS" className="brand-mark-img" />
         </div>
-        <img src="./ace-mark.png" alt="Ace OS" className="brand-mark-img" />
+        {!collapsed && (
+          <span
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 5,
+              padding: '3px 9px',
+              borderRadius: 999,
+              background: 'rgba(148, 163, 184, 0.16)',
+              border: '1px solid rgba(148, 163, 184, 0.3)',
+              color: '#e2e8f0',
+              fontSize: 11,
+              fontWeight: 750,
+              letterSpacing: '0.02em',
+              whiteSpace: 'nowrap',
+              flexShrink: 0,
+            }}
+          >
+            <span style={{ width: 6, height: 6, borderRadius: '50%', background: '#10b981' }} />
+            v{currentAppVersion}
+          </span>
+        )}
       </div>
+
+      {/* Update Available Button (only shown when a newer version is published, or compact version when collapsed) */}
+      {(hasNewUpdate || collapsed) && (
+        <div
+          style={{
+            padding: collapsed ? '0 8px 8px' : '0 14px 10px',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+        >
+          {!collapsed ? (
+            <button
+              type="button"
+              onClick={handleInstallUpdate}
+              disabled={updatingApp}
+              title={latestRelease?.release_notes || `Update to v${latestRelease?.version}`}
+              style={{
+                width: '100%',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                padding: '7px 12px',
+                borderRadius: 10,
+                border: 'none',
+                background: 'linear-gradient(135deg, #2563eb 0%, #10b981 100%)',
+                color: '#ffffff',
+                fontSize: 12,
+                fontWeight: 800,
+                cursor: updatingApp ? 'wait' : 'pointer',
+                boxShadow: '0 4px 12px rgba(37, 99, 235, 0.4)',
+              }}
+            >
+              <Download size={13} />
+              <span>
+                {updatingApp
+                  ? `${updateStage || 'Updating'} ${updatePct}%`
+                  : `Update to v${latestRelease.version}`}
+              </span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={hasNewUpdate ? handleInstallUpdate : undefined}
+              onMouseEnter={(e) =>
+                showTip(
+                  e,
+                  hasNewUpdate
+                    ? updatingApp
+                      ? `Updating (${updatePct}%)...`
+                      : `New Update v${latestRelease.version} — Click to Install`
+                    : `Ace OS v${currentAppVersion}`
+                )
+              }
+              onMouseLeave={hideTip}
+              style={{
+                padding: '3px 6px',
+                borderRadius: 999,
+                border: hasNewUpdate ? 'none' : '1px solid rgba(148, 163, 184, 0.28)',
+                background: hasNewUpdate
+                  ? 'linear-gradient(135deg, #2563eb 0%, #10b981 100%)'
+                  : 'rgba(148, 163, 184, 0.14)',
+                color: '#ffffff',
+                fontSize: 9.5,
+                fontWeight: 800,
+                cursor: hasNewUpdate ? 'pointer' : 'default',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 3,
+              }}
+            >
+              {hasNewUpdate ? <Download size={10} /> : null}
+              <span>{hasNewUpdate ? (updatingApp ? `${updatePct}%` : 'UPD') : `v${currentAppVersion}`}</span>
+            </button>
+          )}
+        </div>
+      )}
 
       <nav className="menu" onScroll={hideTip}>
         {isClientUser ? (
@@ -366,6 +555,7 @@ export default function Sidebar({ collapsed = false, onToggle, onHoverExpand, on
               { path: '/?tab=suggestions', label: 'Reference & Suggestion', icon: 'lightbulb' },
               { path: '/?tab=leads', label: 'Leads', icon: 'target' },
               { path: '/?tab=reports', label: 'Reports', icon: 'trending' },
+              { path: '/ace/settings', label: 'Settings', icon: 'settings' },
             ].map((item) => {
               const Icon = ICON_MAP[item.icon] || LayoutDashboard
               const currentFull = `${location.pathname}${location.search || ''}`

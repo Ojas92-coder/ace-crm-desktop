@@ -21,6 +21,8 @@ import {
   Lock,
   Eye,
   EyeOff,
+  UserCheck,
+  Phone,
 } from 'lucide-react';
 import api from '../utils/api';
 import auth from '../utils/auth';
@@ -104,8 +106,30 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   const [waAccessToken, setWaAccessToken] = useState('');
 
   // Super Admin Delete All Data states
-  const currentUser = auth.getUser();
-  const isSuperAdmin = String(currentUser?.role || '').toLowerCase() === 'superadmin';
+  const [currentUser, setCurrentUser] = useState(() => auth.getUser());
+  const currentRole = String(currentUser?.role || '').toLowerCase();
+  const isSuperAdmin = currentRole === 'superadmin';
+  const canManageApprovalTeam =
+    ['superadmin', 'founder', 'admin', 'hr', 'tech_head'].includes(currentRole) ||
+    ['read', 'write'].includes(String(currentUser?.featurePermissions?.settings || '').toLowerCase());
+
+  // Profile & Change Password states (Available to all users)
+  const [showProfileModal, setShowProfileModal] = useState(false);
+  const [profileName, setProfileName] = useState(() => currentUser?.name || currentUser?.full_name || '');
+  const [profilePhone, setProfilePhone] = useState(() => currentUser?.phone || currentUser?.contact_number || '');
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileError, setProfileError] = useState('');
+
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [currPassword, setCurrPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showCurrPwd, setShowCurrPwd] = useState(false);
+  const [showNewPwd, setShowNewPwd] = useState(false);
+  const [savingPassword, setSavingPassword] = useState(false);
+  const [passwordError, setPasswordError] = useState('');
+  const [settingsNotice, setSettingsNotice] = useState('');
+
   const [showPurgeModal, setShowPurgeModal] = useState(false);
   const [purgeConfirmChecked, setPurgeConfirmChecked] = useState(false);
   const [purgeConfirmText, setPurgeConfirmText] = useState('');
@@ -130,6 +154,73 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
     if (activeSection === 'approval-team') {
       return <BuildApprovalTeamPage collapsed={collapsed} onBack={() => setActiveSection('home')} />;
     }
+
+    const handleSaveProfile = async (e) => {
+      e.preventDefault();
+      setProfileError('');
+      if (!profileName.trim()) {
+        setProfileError('Name is required.');
+        return;
+      }
+      setSavingProfile(true);
+      try {
+        const res = await api.authFetch('/api/auth/profile', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            name: profileName.trim(),
+            phone: profilePhone.trim(),
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.message || 'Failed to update profile');
+        if (data.user) {
+          const existingAuth = auth.getAuth() || {};
+          const mergedUser = { ...currentUser, ...data.user };
+          auth.setAuth({ ...existingAuth, user: mergedUser });
+          setCurrentUser(mergedUser);
+        }
+        setSettingsNotice('Profile updated successfully.');
+        setShowProfileModal(false);
+      } catch (err) {
+        setProfileError(err.message || 'Failed to update profile');
+      } finally {
+        setSavingProfile(false);
+      }
+    };
+
+    const handleChangePassword = async (e) => {
+      e.preventDefault();
+      setPasswordError('');
+      if (!currPassword || !newPassword) {
+        setPasswordError('Current password and new password are required.');
+        return;
+      }
+      if (newPassword.length < 8) {
+        setPasswordError('New password must be at least 8 characters.');
+        return;
+      }
+      if (newPassword !== confirmNewPassword) {
+        setPasswordError('New password and confirm password do not match.');
+        return;
+      }
+      setSavingPassword(true);
+      try {
+        await api.post('/api/auth/change-password', {
+          currentPassword: currPassword,
+          newPassword,
+        });
+        setSettingsNotice('Password changed successfully.');
+        setShowPasswordModal(false);
+        setCurrPassword('');
+        setNewPassword('');
+        setConfirmNewPassword('');
+      } catch (err) {
+        setPasswordError(err.message || 'Failed to change password');
+      } finally {
+        setSavingPassword(false);
+      }
+    };
 
     const handlePurgeAllData = async (e) => {
       e.preventDefault();
@@ -171,15 +262,17 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
           <div className="page-header-left">
             <div className="page-title-row">
               <h1>Settings</h1>
-              <span className="page-count-badge">SUPER ADMIN</span>
+              <span className="page-count-badge">
+                {String(currentUser?.role || 'USER').replace('_', ' ').toUpperCase()}
+              </span>
             </div>
             <p className="page-subtitle">
-              Manage workspace approval workflows, department routing, and system preferences
+              Manage your profile, password{canManageApprovalTeam ? ', and workspace approval settings' : ' and account preferences'}
             </p>
           </div>
         </header>
 
-        {purgeSuccess && (
+        {(purgeSuccess || settingsNotice) && (
           <div
             style={{
               marginTop: 14,
@@ -198,11 +291,14 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
           >
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
               <CheckCircle2 size={16} />
-              {purgeSuccess}
+              {purgeSuccess || settingsNotice}
             </span>
             <button
               type="button"
-              onClick={() => setPurgeSuccess('')}
+              onClick={() => {
+                setPurgeSuccess('');
+                setSettingsNotice('');
+              }}
               style={{ border: 'none', background: 'transparent', color: '#065f46', cursor: 'pointer', fontWeight: 700 }}
             >
               Dismiss
@@ -218,25 +314,18 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
             marginTop: 18,
           }}
         >
+          {/* Card 1: Profile Info (All Users: Name & Number only) */}
           <div
-            role="button"
-            tabIndex={0}
-            onClick={() => setActiveSection('approval-team')}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === ' ') setActiveSection('approval-team');
-            }}
             style={{
               background: 'var(--card)',
               border: '1px solid var(--border)',
               borderRadius: 16,
               padding: 20,
-              cursor: 'pointer',
               display: 'flex',
               flexDirection: 'column',
               justifyContent: 'space-between',
               gap: 14,
               boxShadow: 'var(--shadow-sm)',
-              transition: 'border-color 0.15s ease, transform 0.15s ease',
             }}
           >
             <div>
@@ -246,14 +335,14 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                     width: 42,
                     height: 42,
                     borderRadius: 12,
-                    background: 'rgba(99, 102, 241, 0.12)',
-                    color: '#6366f1',
+                    background: 'rgba(37, 99, 235, 0.12)',
+                    color: '#2563eb',
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                   }}
                 >
-                  <ShieldCheck size={22} />
+                  <UserCheck size={22} />
                 </div>
                 <span
                   style={{
@@ -261,38 +350,215 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                     fontWeight: 700,
                     padding: '4px 10px',
                     borderRadius: 999,
-                    background: 'rgba(16, 185, 129, 0.12)',
-                    color: '#10b981',
+                    background: 'rgba(37, 99, 235, 0.1)',
+                    color: '#2563eb',
                   }}
                 >
-                  4-Stage Pipeline
+                  MY PROFILE
                 </span>
               </div>
-
               <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
-                Build Task Approval Team
+                Profile Information
               </h3>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
-                Configure Manager, SM assistant, Final check, and Client approval owners for Ad run, Video, Graphics, Social media &amp; Website.
+              <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                Update your display name and contact phone number.
               </p>
+              <div style={{ fontSize: 12.5, color: 'var(--text)', display: 'grid', gap: 4, background: 'var(--card-2)', padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border)' }}>
+                <div><strong>Name:</strong> {currentUser?.name || currentUser?.full_name || '—'}</div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                  <Phone size={12} color="var(--muted)" />
+                  <strong>Number:</strong> {currentUser?.phone || currentUser?.contact_number || 'Not set'}
+                </div>
+              </div>
             </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
-              <span
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setProfileError('');
+                  setProfileName(currentUser?.name || currentUser?.full_name || '');
+                  setProfilePhone(currentUser?.phone || currentUser?.contact_number || '');
+                  setShowProfileModal(true);
+                }}
                 style={{
                   display: 'inline-flex',
                   alignItems: 'center',
                   gap: 6,
+                  padding: '8px 14px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(37, 99, 235, 0.35)',
+                  background: 'rgba(37, 99, 235, 0.1)',
+                  color: '#2563eb',
                   fontSize: 13,
                   fontWeight: 700,
-                  color: '#6366f1',
+                  cursor: 'pointer',
                 }}
               >
-                <span>Open</span>
+                <span>Edit Profile</span>
                 <ChevronRight size={15} />
-              </span>
+              </button>
             </div>
           </div>
+
+          {/* Card 2: Change Password (All Users) */}
+          <div
+            style={{
+              background: 'var(--card)',
+              border: '1px solid var(--border)',
+              borderRadius: 16,
+              padding: 20,
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 14,
+              boxShadow: 'var(--shadow-sm)',
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+                <div
+                  style={{
+                    width: 42,
+                    height: 42,
+                    borderRadius: 12,
+                    background: 'rgba(124, 58, 237, 0.12)',
+                    color: '#7c3aed',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}
+                >
+                  <KeyRound size={22} />
+                </div>
+                <span
+                  style={{
+                    fontSize: 11,
+                    fontWeight: 700,
+                    padding: '4px 10px',
+                    borderRadius: 999,
+                    background: 'rgba(124, 58, 237, 0.1)',
+                    color: '#7c3aed',
+                  }}
+                >
+                  SECURITY
+                </span>
+              </div>
+              <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
+                Change Password
+              </h3>
+              <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                Keep your account secure by updating your login password regularly.
+              </p>
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                onClick={() => {
+                  setPasswordError('');
+                  setCurrPassword('');
+                  setNewPassword('');
+                  setConfirmNewPassword('');
+                  setShowCurrPwd(false);
+                  setShowNewPwd(false);
+                  setShowPasswordModal(true);
+                }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '8px 14px',
+                  borderRadius: 10,
+                  border: '1px solid rgba(124, 58, 237, 0.35)',
+                  background: 'rgba(124, 58, 237, 0.1)',
+                  color: '#7c3aed',
+                  fontSize: 13,
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                <span>Update Password</span>
+                <ChevronRight size={15} />
+              </button>
+            </div>
+          </div>
+
+          {canManageApprovalTeam && (
+            <div
+              role="button"
+              tabIndex={0}
+              onClick={() => setActiveSection('approval-team')}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') setActiveSection('approval-team');
+              }}
+              style={{
+                background: 'var(--card)',
+                border: '1px solid var(--border)',
+                borderRadius: 16,
+                padding: 20,
+                cursor: 'pointer',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: 14,
+                boxShadow: 'var(--shadow-sm)',
+                transition: 'border-color 0.15s ease, transform 0.15s ease',
+              }}
+            >
+              <div>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 12 }}>
+                  <div
+                    style={{
+                      width: 42,
+                      height: 42,
+                      borderRadius: 12,
+                      background: 'rgba(99, 102, 241, 0.12)',
+                      color: '#6366f1',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
+                  >
+                    <ShieldCheck size={22} />
+                  </div>
+                  <span
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      background: 'rgba(16, 185, 129, 0.12)',
+                      color: '#10b981',
+                    }}
+                  >
+                    4-Stage Pipeline
+                  </span>
+                </div>
+
+                <h3 style={{ margin: '0 0 6px', fontSize: 16, fontWeight: 700, color: 'var(--text)' }}>
+                  Build Task Approval Team
+                </h3>
+                <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
+                  Configure Manager, SM assistant, Final check, and Client approval owners for Ad run, Video, Graphics, Social media &amp; Website.
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end' }}>
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 13,
+                    fontWeight: 700,
+                    color: '#6366f1',
+                  }}
+                >
+                  <span>Open</span>
+                  <ChevronRight size={15} />
+                </span>
+              </div>
+            </div>
+          )}
 
           {isSuperAdmin && (
             <div
@@ -379,6 +645,197 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
             </div>
           )}
         </div>
+
+        {showProfileModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1200,
+              background: 'rgba(15, 23, 42, 0.55)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 20,
+            }}
+          >
+            <form
+              onSubmit={handleSaveProfile}
+              style={{
+                width: '100%',
+                maxWidth: 440,
+                background: 'var(--card)',
+                border: '1px solid var(--border)',
+                borderRadius: 18,
+                padding: 24,
+                boxShadow: '0 24px 48px rgba(15, 23, 42, 0.25)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 15,
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>
+                Edit Profile Information
+              </h3>
+              <label style={fieldLabelStyle}>
+                <span>Full Name *</span>
+                <input
+                  type="text"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  placeholder="Enter your full name"
+                  style={inputStyle}
+                />
+              </label>
+              <label style={fieldLabelStyle}>
+                <span>Phone / WhatsApp Number</span>
+                <input
+                  type="text"
+                  value={profilePhone}
+                  onChange={(e) => setProfilePhone(e.target.value)}
+                  placeholder="Enter your phone number"
+                  style={inputStyle}
+                />
+              </label>
+              {profileError && (
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', borderRadius: 10, padding: '9px 12px', fontSize: 12.5, fontWeight: 600 }}>
+                  {profileError}
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowProfileModal(false)}
+                  disabled={savingProfile}
+                  style={{ padding: '9px 16px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--card-2)', color: 'var(--text)', fontSize: 13, fontWeight: 650, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingProfile}
+                  style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: '#2563eb', color: '#ffffff', fontSize: 13, fontWeight: 700, cursor: 'pointer', opacity: savingProfile ? 0.65 : 1 }}
+                >
+                  {savingProfile ? 'Saving...' : 'Save Profile'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+
+        {showPasswordModal && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 1200,
+              background: 'rgba(15, 23, 42, 0.55)',
+              backdropFilter: 'blur(4px)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              padding: 20,
+            }}
+          >
+            <form
+              onSubmit={handleChangePassword}
+              style={{
+                width: '100%',
+                maxWidth: 440,
+                background: 'var(--card)',
+                border: '1px solid var(--border)',
+                borderRadius: 18,
+                padding: 24,
+                boxShadow: '0 24px 48px rgba(15, 23, 42, 0.25)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 15,
+              }}
+            >
+              <h3 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: 'var(--text)' }}>
+                Change Password
+              </h3>
+              <label style={fieldLabelStyle}>
+                <span>Current Password *</span>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showCurrPwd ? 'text' : 'password'}
+                    value={currPassword}
+                    onChange={(e) => setCurrPassword(e.target.value)}
+                    placeholder="Enter current password"
+                    style={{ ...inputStyle, paddingRight: 38 }}
+                    autoComplete="current-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCurrPwd((v) => !v)}
+                    style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', color: 'var(--muted)', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                  >
+                    {showCurrPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+              <label style={fieldLabelStyle}>
+                <span>New Password * (min 8 chars)</span>
+                <div style={{ position: 'relative' }}>
+                  <input
+                    type={showNewPwd ? 'text' : 'password'}
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    placeholder="Enter new password"
+                    style={{ ...inputStyle, paddingRight: 38 }}
+                    autoComplete="new-password"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPwd((v) => !v)}
+                    style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', border: 'none', background: 'transparent', color: 'var(--muted)', cursor: 'pointer', padding: 0, display: 'inline-flex' }}
+                  >
+                    {showNewPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+                  </button>
+                </div>
+              </label>
+              <label style={fieldLabelStyle}>
+                <span>Confirm New Password *</span>
+                <input
+                  type="password"
+                  value={confirmNewPassword}
+                  onChange={(e) => setConfirmNewPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  style={inputStyle}
+                  autoComplete="new-password"
+                />
+              </label>
+              {passwordError && (
+                <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#dc2626', borderRadius: 10, padding: '9px 12px', fontSize: 12.5, fontWeight: 600 }}>
+                  {passwordError}
+                </div>
+              )}
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
+                <button
+                  type="button"
+                  onClick={() => setShowPasswordModal(false)}
+                  disabled={savingPassword}
+                  style={{ padding: '9px 16px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--card-2)', color: 'var(--text)', fontSize: 13, fontWeight: 650, cursor: 'pointer' }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingPassword}
+                  style={{ padding: '9px 18px', borderRadius: 10, border: 'none', background: '#7c3aed', color: '#ffffff', fontSize: 13, fontWeight: 700, cursor: 'pointer', opacity: savingPassword ? 0.65 : 1 }}
+                >
+                  {savingPassword ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
 
         {showPurgeModal && (
           <div

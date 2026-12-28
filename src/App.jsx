@@ -43,6 +43,7 @@ import Analytics from './pages/Analytics'
 import Meetings from './pages/Meetings'
 import AceOsSamplePage from './pages/AceOsSamplePage'
 import SettingsIntegrationsPage from './pages/SettingsIntegrationsPage'
+import AppUpdatesPage from './pages/AppUpdatesPage'
 import { ACE_OS_SECTIONS } from './config/aceOsMenu'
 
 export default function App(){
@@ -107,9 +108,10 @@ export default function App(){
           <Route path="/ace/access-level" element={<RequireAuth roles={["superadmin","founder"]}><AccessLevel collapsed={collapsed} /></RequireAuth>} />
           <Route path="/security" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]} featureKey="security"><SecurityLogs collapsed={collapsed} /></RequireAuth>} />
           <Route path="/ace/approval-team" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]} featureKey="approval_team"><BuildApprovalTeamPage collapsed={collapsed} /></RequireAuth>} />
-          <Route path="/ace/settings" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]} featureKey="settings"><SettingsIntegrationsPage collapsed={collapsed} pageMode="settings" /></RequireAuth>} />
+          <Route path="/ace/settings" element={<RequireAuth><SettingsIntegrationsPage collapsed={collapsed} pageMode="settings" /></RequireAuth>} />
           <Route path="/ace/integrations" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]} featureKey="integrations"><SettingsIntegrationsPage collapsed={collapsed} pageMode="integrations" /></RequireAuth>} />
           <Route path="/ace/settings-integrations" element={<RequireAuth roles={["superadmin","founder","admin","hr","tech_head"]} featureKey="integrations"><SettingsIntegrationsPage collapsed={collapsed} pageMode="integrations" /></RequireAuth>} />
+          <Route path="/ace/app-updates" element={<RequireAuth roles={["superadmin","founder"]} featureKey="app_updates"><AppUpdatesPage collapsed={collapsed} /></RequireAuth>} />
 
           {ACE_OS_SECTIONS.flatMap((group) =>
             group.items

@@ -182,8 +182,6 @@ export const ACE_OS_SECTIONS = [
         path: '/ace/settings',
         label: 'Settings',
         icon: 'settings',
-        featureKey: 'settings',
-        roles: ['superadmin', 'founder', 'admin', 'hr', 'tech_head'],
         implemented: true,
       },
       {
@@ -192,6 +190,14 @@ export const ACE_OS_SECTIONS = [
         icon: 'plug',
         featureKey: 'integrations',
         roles: ['superadmin', 'founder', 'admin', 'hr', 'tech_head'],
+        implemented: true,
+      },
+      {
+        path: '/ace/app-updates',
+        label: 'App updates',
+        icon: 'download',
+        featureKey: 'app_updates',
+        roles: ['superadmin', 'founder'],
         implemented: true,
       },
     ],
