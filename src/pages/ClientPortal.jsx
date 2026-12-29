@@ -431,7 +431,8 @@ export default function ClientPortal() {
         authFetch(`/api/clients/${myClient.id}/portal-groups/${selectedChatGroupId}/messages`)
           .then((r) => (r.ok ? r.json() : null))
           .then((gm) => {
-            if (gm && Array.isArray(gm.messages)) setGroupMessages(gm.messages)
+            const list = Array.isArray(gm) ? gm : Array.isArray(gm?.messages) ? gm.messages : null
+            if (list) setGroupMessages(list)
           })
           .catch(() => {})
       }
@@ -943,12 +944,13 @@ export default function ClientPortal() {
     setSelectedChatGroupId(String(groupId))
     try {
       const res = await authFetch(`/api/clients/${client.id}/portal-groups/${groupId}/messages`)
-      const data = await res.json().catch(() => ({}))
+      const data = await res.json().catch(() => ([]))
       if (!res.ok) {
-        setChatError(data.error || data.message || 'Failed to load group messages')
+        setChatError(data?.error || data?.message || 'Failed to load group messages')
         return
       }
-      setGroupMessages(Array.isArray(data.messages) ? data.messages : [])
+      const list = Array.isArray(data) ? data : Array.isArray(data?.messages) ? data.messages : []
+      setGroupMessages(list)
     } catch (err) {
       setChatError(err?.message || 'Failed to load group messages')
     }
@@ -961,7 +963,8 @@ export default function ClientPortal() {
         const res = await authFetch(`/api/clients/${client.id}/portal-groups/${selectedChatGroupId}/messages`)
         if (res.ok) {
           const data = await res.json()
-          if (Array.isArray(data.messages)) setGroupMessages(data.messages)
+          const list = Array.isArray(data) ? data : Array.isArray(data?.messages) ? data.messages : null
+          if (list) setGroupMessages(list)
         }
       } catch {}
     }, 4000)
@@ -982,12 +985,13 @@ export default function ClientPortal() {
       })
       if (!res.ok) {
         const d = await res.json().catch(() => ({}))
-        throw new Error(d.message || d.error || 'Failed to send message')
+        throw new Error(d?.message || d?.error || 'Failed to send message')
       }
-      const resData = await res.json().catch(() => ({}))
+      const resData = await res.json().catch(() => null)
+      const createdMsg = resData?.id ? resData : resData?.message || null
       setGroupChatInput('')
-      if (resData?.message) {
-        setGroupMessages((prev) => [...prev, resData.message])
+      if (createdMsg) {
+        setGroupMessages((prev) => [...prev, createdMsg])
       }
       await handleSelectChatGroup(selectedChatGroupId)
       loadPortal(true)

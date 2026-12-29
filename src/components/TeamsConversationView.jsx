@@ -235,18 +235,32 @@ export default function TeamsConversationView({
     }
   }
 
+  const isDirect = conversation.teamsChatType === 'direct' || conversation.teams_chat_type === 'direct'
+  const isGroup = conversation.isGroup || (Array.isArray(conversation.members) && conversation.members.length > 0 && !isDirect)
+
   const mentionPool = (() => {
     const byId = new Map()
     const groupMembers = Array.isArray(conversation?.memberDetails) ? conversation.memberDetails : []
-    for (const m of groupMembers) {
-      const id = Number(m?.id || m?._id)
-      if (!id || id === Number(currentUser?.id)) continue
-      byId.set(id, {
-        ...m,
-        id,
-        fullName: m.fullName || m.name || m.username,
-        department: String(m.role || '').toLowerCase() === 'client' ? 'Client' : m.department || 'Team',
-      })
+    if (isGroup || groupMembers.length > 0) {
+      // Group chat: ONLY members added to this group can be @mentioned
+      for (const m of groupMembers) {
+        const id = Number(m?.id || m?._id)
+        if (!id || id === Number(currentUser?.id)) continue
+        byId.set(id, {
+          ...m,
+          id,
+          fullName: m.fullName || m.name || m.username,
+          department: String(m.role || '').toLowerCase() === 'client' ? 'Client' : m.department || 'Team',
+        })
+      }
+      return Array.from(byId.values())
+    }
+    if (isDirect) {
+      const peerId = Number(employeeMeta?.id || employeeMeta?._id || 0)
+      if (peerId && peerId !== Number(currentUser?.id)) {
+        return [employeeMeta]
+      }
+      return []
     }
     for (const e of employees) {
       const id = Number(e?.id || e?._id)
@@ -277,9 +291,6 @@ export default function TeamsConversationView({
       }
     }
   }
-
-  const isDirect = conversation.teamsChatType === 'direct' || conversation.teams_chat_type === 'direct'
-  const isGroup = conversation.isGroup || (Array.isArray(conversation.members) && conversation.members.length > 0 && !isDirect)
   const groupCreatorId = Number(conversation.createdBy || conversation.created_by || 0)
   const isGroupAdmin = Boolean(groupCreatorId && groupCreatorId === Number(currentUser?.id))
   const canManageGroup = isSuperAdmin || isGroupAdmin
