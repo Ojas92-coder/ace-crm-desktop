@@ -25,22 +25,13 @@ function getInitials(name) {
   return (parts[0][0] + parts[1][0]).toUpperCase()
 }
 
-function renderMessageText(text, isMe) {
+function renderMessageText(text) {
   if (!text) return null
   const parts = String(text).split(/(@[A-Za-z0-9_.\-]+)/g)
   return parts.map((part, idx) => {
     if (part.startsWith('@') && part.length > 1) {
       return (
-        <span
-          key={idx}
-          style={{
-            fontWeight: 700,
-            padding: '1px 5px',
-            borderRadius: 4,
-            background: isMe ? 'rgba(255,255,255,0.22)' : 'rgba(99,102,241,0.14)',
-            color: isMe ? '#fff' : '#4f46e5',
-          }}
-        >
+        <span key={idx} className="tcv-mention-tag">
           {part}
         </span>
       )
@@ -138,7 +129,8 @@ export default function TeamsConversationView({
   }
 
   function insertMention(emp) {
-    const tag = (emp.username || emp.fullName || emp.name || 'user').replace(/\s+/g, '')
+    const rawName = emp.username || emp.fullName || emp.name || 'user'
+    const tag = rawName.replace(/\s+/g, '')
     const updated = inputText.replace(/(?:^|\s)@([A-Za-z0-9_.\-]*)$/, (m) => {
       const prefix = m.startsWith(' ') ? ' ' : ''
       return `${prefix}@${tag} `
@@ -147,7 +139,7 @@ export default function TeamsConversationView({
     setMentions((prev) => {
       const id = emp.id || emp._id
       if (prev.some((p) => p.id === id)) return prev
-      return [...prev, { id, name: emp.fullName || emp.username }]
+      return [...prev, { id, name: emp.fullName || emp.name || emp.username }]
     })
     setMentionQuery(null)
   }
@@ -243,15 +235,36 @@ export default function TeamsConversationView({
     }
   }
 
+  const mentionPool = (() => {
+    const byId = new Map()
+    const groupMembers = Array.isArray(conversation?.memberDetails) ? conversation.memberDetails : []
+    for (const m of groupMembers) {
+      const id = Number(m?.id || m?._id)
+      if (!id || id === Number(currentUser?.id)) continue
+      byId.set(id, {
+        ...m,
+        id,
+        fullName: m.fullName || m.name || m.username,
+        department: String(m.role || '').toLowerCase() === 'client' ? 'Client' : m.department || 'Team',
+      })
+    }
+    for (const e of employees) {
+      const id = Number(e?.id || e?._id)
+      if (!id || id === Number(currentUser?.id) || byId.has(id)) continue
+      byId.set(id, e)
+    }
+    return Array.from(byId.values())
+  })()
+
   const mentionCandidates =
     mentionQuery !== null
-      ? employees
+      ? mentionPool
           .filter((e) =>
-            `${e.fullName || ''} ${e.username || ''} ${e.department || ''}`
+            `${e.fullName || ''} ${e.name || ''} ${e.username || ''} ${e.department || ''} ${e.role || ''}`
               .toLowerCase()
               .includes(mentionQuery)
           )
-          .slice(0, 6)
+          .slice(0, 8)
       : []
 
   function handleKeyDown(e) {

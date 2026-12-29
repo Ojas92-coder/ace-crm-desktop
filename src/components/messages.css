@@ -798,7 +798,26 @@
   padding: 1px 4px;
   border-radius: 4px;
   background: rgba(99, 102, 241, .14);
-  color: inherit;
+  color: #3730a3;
+  font-weight: 700;
+}
+
+.tcv-mention-tag {
+  font-weight: 750;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(79, 70, 229, 0.14);
+  color: #3730a3;
+}
+
+.dark .msg-row.msg-in .tcv-mention-tag {
+  background: rgba(99, 102, 241, 0.25);
+  color: #c7d2fe;
+}
+
+.dark .msg-row.msg-out .tcv-mention-tag {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
 
 .portal-msg-media {

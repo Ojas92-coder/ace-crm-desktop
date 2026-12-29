@@ -283,6 +283,7 @@ export default function ClientPortal() {
   const [previewTask, setPreviewTask] = useState(null)
   const [homeReqFilter, setHomeReqFilter] = useState('all') // 'all' | 'website'
   const [selectedChatManagerId, setSelectedChatManagerId] = useState('')
+  const [chatSidebarTab, setChatSidebarTab] = useState('dealers') // 'dealers' | 'groups'
   const [portalGroups, setPortalGroups] = useState([])
   const [selectedChatGroupId, setSelectedChatGroupId] = useState('')
   const [groupMessages, setGroupMessages] = useState([])
@@ -938,15 +939,34 @@ export default function ClientPortal() {
   async function handleSelectChatGroup(groupId) {
     if (!client) return
     setChatError('')
+    setChatSidebarTab('groups')
     setSelectedChatGroupId(String(groupId))
     try {
       const res = await authFetch(`/api/clients/${client.id}/portal-groups/${groupId}/messages`)
-      if (res.ok) {
-        const data = await res.json()
-        setGroupMessages(Array.isArray(data.messages) ? data.messages : [])
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setChatError(data.error || data.message || 'Failed to load group messages')
+        return
       }
-    } catch {}
+      setGroupMessages(Array.isArray(data.messages) ? data.messages : [])
+    } catch (err) {
+      setChatError(err?.message || 'Failed to load group messages')
+    }
   }
+
+  useEffect(() => {
+    if (!client?.id || !selectedChatGroupId || navTab !== 'chat') return undefined
+    const timer = setInterval(async () => {
+      try {
+        const res = await authFetch(`/api/clients/${client.id}/portal-groups/${selectedChatGroupId}/messages`)
+        if (res.ok) {
+          const data = await res.json()
+          if (Array.isArray(data.messages)) setGroupMessages(data.messages)
+        }
+      } catch {}
+    }, 4000)
+    return () => clearInterval(timer)
+  }, [client?.id, selectedChatGroupId, navTab])
 
   async function handleSendGroupMessage(e) {
     e.preventDefault()
@@ -2771,132 +2791,202 @@ export default function ClientPortal() {
 
             <div className="cp-chat-layout">
               <aside className="cp-chat-contacts">
-                <div className="cp-chat-contacts-head">
-                  <strong>Assigned dealers</strong>
-                  <span>{dealHandlers.length}</span>
+                {/* Side-by-side Tab Switcher: Dealers | Groups */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: 6,
+                    marginBottom: 10,
+                    padding: 4,
+                    borderRadius: 10,
+                    background: 'var(--bg, #f1f5f9)',
+                    border: '1px solid var(--border, #e2e8f0)',
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => setChatSidebarTab('dealers')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                      padding: '7px 8px',
+                      borderRadius: 8,
+                      border: 'none',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: chatSidebarTab === 'dealers' ? '#2563eb' : 'transparent',
+                      color: chatSidebarTab === 'dealers' ? '#ffffff' : 'var(--muted, #64748b)',
+                    }}
+                  >
+                    <span>Dealers</span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        padding: '1px 6px',
+                        borderRadius: 999,
+                        background: chatSidebarTab === 'dealers' ? 'rgba(255,255,255,0.22)' : 'rgba(148,163,184,0.2)',
+                      }}
+                    >
+                      {dealHandlers.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setChatSidebarTab('groups')}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 6,
+                      padding: '7px 8px',
+                      borderRadius: 8,
+                      border: 'none',
+                      fontSize: 12.5,
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      background: chatSidebarTab === 'groups' ? '#4f46e5' : 'transparent',
+                      color: chatSidebarTab === 'groups' ? '#ffffff' : 'var(--muted, #64748b)',
+                    }}
+                  >
+                    <span>Groups</span>
+                    <span
+                      style={{
+                        fontSize: 11,
+                        padding: '1px 6px',
+                        borderRadius: 999,
+                        background: chatSidebarTab === 'groups' ? 'rgba(255,255,255,0.22)' : 'rgba(148,163,184,0.2)',
+                      }}
+                    >
+                      {portalGroups.length}
+                    </span>
+                  </button>
                 </div>
+
                 <label className="cp-chat-search">
                   <Search size={15} />
                   <input
                     type="search"
                     value={chatSearch}
                     onChange={(event) => setChatSearch(event.target.value)}
-                    placeholder="Search dealers"
-                    aria-label="Search assigned dealers"
+                    placeholder={chatSidebarTab === 'groups' ? 'Search groups' : 'Search dealers'}
+                    aria-label={chatSidebarTab === 'groups' ? 'Search groups' : 'Search assigned dealers'}
                   />
                 </label>
 
-                {filteredChatDealers.length > 0 ? (
-                  <div className="cp-chat-contact-list">
-                    {filteredChatDealers.map((dealer) => {
-                      const dealerId = String(dealer.id)
-                      const unread = chatUnreadCounts[dealerId] || 0
-                      const departments = Array.isArray(dealer.client_departments) && dealer.client_departments.length > 0
-                        ? dealer.client_departments.join(', ')
-                        : (dealer.department || 'Client dealer')
-                      const active = !selectedChatGroupId && selectedChatManagerId === dealerId
-                      const initials = String(dealer.name || 'D')
-                        .trim()
-                        .split(/\s+/)
-                        .map((part) => part[0])
-                        .join('')
-                        .slice(0, 2)
-                        .toUpperCase()
-                      const lastMessage = messages
-                        .filter((message) =>
-                          Number(message.sender_id) === Number(dealer.id) ||
-                          Number(message.recipient_user_id) === Number(dealer.id) ||
-                          (Array.isArray(message.mentions) &&
-                            message.mentions.some((mention) => Number(mention.id) === Number(dealer.id)))
+                {chatSidebarTab === 'dealers' ? (
+                  filteredChatDealers.length > 0 ? (
+                    <div className="cp-chat-contact-list">
+                      {filteredChatDealers.map((dealer) => {
+                        const dealerId = String(dealer.id)
+                        const unread = chatUnreadCounts[dealerId] || 0
+                        const departments = Array.isArray(dealer.client_departments) && dealer.client_departments.length > 0
+                          ? dealer.client_departments.join(', ')
+                          : (dealer.department || 'Client dealer')
+                        const active = !selectedChatGroupId && selectedChatManagerId === dealerId
+                        const initials = String(dealer.name || 'D')
+                          .trim()
+                          .split(/\s+/)
+                          .map((part) => part[0])
+                          .join('')
+                          .slice(0, 2)
+                          .toUpperCase()
+                        const lastMessage = messages
+                          .filter((message) =>
+                            Number(message.sender_id) === Number(dealer.id) ||
+                            Number(message.recipient_user_id) === Number(dealer.id) ||
+                            (Array.isArray(message.mentions) &&
+                              message.mentions.some((mention) => Number(mention.id) === Number(dealer.id)))
+                          )
+                          .slice(-1)[0]
+                        return (
+                          <button
+                            key={dealer.id}
+                            type="button"
+                            className={`cp-chat-contact ${active ? 'is-active' : ''}`}
+                            onClick={() => {
+                              setChatError('')
+                              setSelectedChatGroupId('')
+                              setSelectedChatManagerId(dealerId)
+                            }}
+                            aria-current={active ? 'page' : undefined}
+                          >
+                            <span className="cp-chat-avatar">{initials}</span>
+                            <span className="cp-chat-contact-copy">
+                              <span className="cp-chat-contact-name">{dealer.name}</span>
+                              <span className="cp-chat-contact-dept">{departments}</span>
+                              <span className="cp-chat-contact-preview">
+                                {(lastMessage?.message_text && lastMessage.message_text.trim() !== 'Shared media')
+                                  ? lastMessage.message_text
+                                  : lastMessage?.attachments?.length
+                                  ? (isChatVideo(lastMessage.attachments[0]) ? 'Video' : 'Media')
+                                  : 'Start a conversation'}
+                              </span>
+                            </span>
+                            {unread > 0 && (
+                              <span className="cp-chat-unread-badge" aria-label={`${unread} unread messages`}>
+                                {unread > 99 ? '99+' : unread}
+                              </span>
+                            )}
+                          </button>
                         )
-                        .slice(-1)[0]
-                      return (
-                        <button
-                          key={dealer.id}
-                          type="button"
-                          className={`cp-chat-contact ${active ? 'is-active' : ''}`}
-                          onClick={() => {
-                            setChatError('')
-                            setSelectedChatGroupId('')
-                            setSelectedChatManagerId(dealerId)
-                          }}
-                          aria-current={active ? 'page' : undefined}
-                        >
-                          <span className="cp-chat-avatar">{initials}</span>
-                          <span className="cp-chat-contact-copy">
-                            <span className="cp-chat-contact-name">{dealer.name}</span>
-                            <span className="cp-chat-contact-dept">{departments}</span>
-                            <span className="cp-chat-contact-preview">
-                              {(lastMessage?.message_text && lastMessage.message_text.trim() !== 'Shared media')
-                                ? lastMessage.message_text
-                                : lastMessage?.attachments?.length
-                                ? (isChatVideo(lastMessage.attachments[0]) ? 'Video' : 'Media')
-                                : 'Start a conversation'}
+                      })}
+                    </div>
+                  ) : (
+                    <div className="cp-chat-contacts-empty">
+                      <Users size={20} />
+                      <p>{dealHandlers.length ? 'No dealers match your search.' : 'No client dealer is assigned yet.'}</p>
+                    </div>
+                  )
+                ) : portalGroups.length > 0 ? (
+                  <div className="cp-chat-contact-list">
+                    {portalGroups
+                      .filter((g) => {
+                        const q = chatSearch.trim().toLowerCase()
+                        if (!q) return true
+                        return String(g.title || '').toLowerCase().includes(q)
+                      })
+                      .map((grp) => {
+                        const active = String(selectedChatGroupId) === String(grp.id)
+                        const initials = String(grp.title || 'G')
+                          .trim()
+                          .split(/\s+/)
+                          .map((p) => p[0])
+                          .join('')
+                          .slice(0, 2)
+                          .toUpperCase()
+                        return (
+                          <button
+                            key={`grp-${grp.id}`}
+                            type="button"
+                            className={`cp-chat-contact ${active ? 'is-active' : ''}`}
+                            onClick={() => handleSelectChatGroup(grp.id)}
+                            aria-current={active ? 'page' : undefined}
+                          >
+                            <span className="cp-chat-avatar" style={{ background: '#4f46e5', color: '#ffffff' }}>
+                              {initials || 'G'}
                             </span>
-                          </span>
-                          {unread > 0 && (
-                            <span className="cp-chat-unread-badge" aria-label={`${unread} unread messages`}>
-                              {unread > 99 ? '99+' : unread}
+                            <span className="cp-chat-contact-copy">
+                              <span className="cp-chat-contact-name">{grp.title}</span>
+                              <span className="cp-chat-contact-dept">
+                                Group · {grp.members?.length || 0} members
+                              </span>
+                              <span className="cp-chat-contact-preview">
+                                {grp.latestMessage || 'Open group chat'}
+                              </span>
                             </span>
-                          )}
-                        </button>
-                      )
-                    })}
+                          </button>
+                        )
+                      })}
                   </div>
                 ) : (
                   <div className="cp-chat-contacts-empty">
                     <Users size={20} />
-                    <p>{dealHandlers.length ? 'No dealers match your search.' : 'No client dealer is assigned yet.'}</p>
+                    <p>No groups created with your account yet.</p>
                   </div>
-                )}
-
-                {portalGroups.length > 0 && (
-                  <>
-                    <div className="cp-chat-contacts-head" style={{ marginTop: 14 }}>
-                      <strong>Groups</strong>
-                      <span>{portalGroups.length}</span>
-                    </div>
-                    <div className="cp-chat-contact-list">
-                      {portalGroups
-                        .filter((g) => {
-                          const q = chatSearch.trim().toLowerCase()
-                          if (!q) return true
-                          return String(g.title || '').toLowerCase().includes(q)
-                        })
-                        .map((grp) => {
-                          const active = String(selectedChatGroupId) === String(grp.id)
-                          const initials = String(grp.title || 'G')
-                            .trim()
-                            .split(/\s+/)
-                            .map((p) => p[0])
-                            .join('')
-                            .slice(0, 2)
-                            .toUpperCase()
-                          return (
-                            <button
-                              key={`grp-${grp.id}`}
-                              type="button"
-                              className={`cp-chat-contact ${active ? 'is-active' : ''}`}
-                              onClick={() => handleSelectChatGroup(grp.id)}
-                              aria-current={active ? 'page' : undefined}
-                            >
-                              <span className="cp-chat-avatar" style={{ background: '#4f46e5', color: '#ffffff' }}>
-                                {initials || 'G'}
-                              </span>
-                              <span className="cp-chat-contact-copy">
-                                <span className="cp-chat-contact-name">{grp.title}</span>
-                                <span className="cp-chat-contact-dept">
-                                  Group · {grp.members?.length || 0} members
-                                </span>
-                                <span className="cp-chat-contact-preview">
-                                  {grp.latestMessage || 'Open group chat'}
-                                </span>
-                              </span>
-                            </button>
-                          )
-                        })}
-                    </div>
-                  </>
                 )}
               </aside>
 
@@ -2934,7 +3024,7 @@ export default function ClientPortal() {
                               <div key={gm.id} className={`cp-chat-message-row ${isMine ? 'is-mine' : 'is-theirs'}`}>
                                 <div className={`cp-chat-message ${isMine ? 'is-mine' : 'is-theirs'}`}>
                                   {!isMine && <span className="cp-chat-message-author">{gm.sender_name || 'Member'}</span>}
-                                  {gm.text && <p>{gm.text}</p>}
+                                  {gm.text && <p>{renderChatMessageText(gm.text, isMine)}</p>}
                                   {ts && <time>{ts}</time>}
                                 </div>
                               </div>
