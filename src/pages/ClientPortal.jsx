@@ -984,7 +984,11 @@ export default function ClientPortal() {
         const d = await res.json().catch(() => ({}))
         throw new Error(d.message || d.error || 'Failed to send message')
       }
+      const resData = await res.json().catch(() => ({}))
       setGroupChatInput('')
+      if (resData?.message) {
+        setGroupMessages((prev) => [...prev, resData.message])
+      }
       await handleSelectChatGroup(selectedChatGroupId)
       loadPortal(true)
     } catch (err) {
@@ -2836,7 +2840,12 @@ export default function ClientPortal() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setChatSidebarTab('groups')}
+                    onClick={() => {
+                      setChatSidebarTab('groups')
+                      if (!selectedChatGroupId && portalGroups.length > 0) {
+                        handleSelectChatGroup(portalGroups[0].id)
+                      }
+                    }}
                     style={{
                       display: 'inline-flex',
                       alignItems: 'center',
