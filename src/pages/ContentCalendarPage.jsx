@@ -255,7 +255,7 @@ export default function ContentCalendarPage({ collapsed }) {
 
       const promise = uploadFileToCrmDrive(
         file,
-        { clientName: selectedClientName, taskTitle: brief.trim().slice(0, 80) },
+        { clientId: clientId || null, clientName: selectedClientName, taskTitle: brief.trim().slice(0, 80) },
         (pct) => {
           setUploadProgressMap((prev) => ({ ...prev, [uploadId]: pct }))
           setAiUploads((prev) => prev.map((u) => (u.id === uploadId ? { ...u, pct } : u)))
@@ -525,7 +525,7 @@ export default function ContentCalendarPage({ collapsed }) {
 
       const p = uploadFileToCrmDrive(
         file,
-        { clientName: manualClientName, taskTitle: taskTitleSnap },
+        { clientId: manualClientId || null, clientName: manualClientName, taskTitle: taskTitleSnap },
         (pct) => {
           setManualUploadQueue((prev) => prev.map((x) => (x.id === uid ? { ...x, pct } : x)))
         }

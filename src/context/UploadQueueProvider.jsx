@@ -46,7 +46,7 @@ export function UploadQueueProvider({ children }) {
         if (pendingFile) {
           const uploaded = await uploadFileToCrmDrive(
             pendingFile,
-            { clientName: clientName || '', taskTitle: `Ticket - ${title}` },
+            { clientId, clientName: clientName || '', taskTitle: `Ticket - ${title}` },
             (pct) => {
               setTktQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct } : it)))
             }
@@ -54,6 +54,9 @@ export function UploadQueueProvider({ children }) {
           attachments.push({
             url: uploaded.url || uploaded.driveUrl,
             driveFileId: uploaded.driveFileId || uploaded.fileId,
+            mediaUid: uploaded.mediaUid || null,
+            dbMediaUid: uploaded.dbMediaUid || null,
+            dbStreamUrl: uploaded.dbStreamUrl || null,
             filename: uploaded.originalName || uploaded.filename || pendingFile.name,
             originalName: uploaded.originalName || pendingFile.name,
             size: uploaded.size || pendingFile.size,
@@ -116,7 +119,7 @@ export function UploadQueueProvider({ children }) {
         if (pendingFile) {
           const uploaded = await uploadFileToCrmDrive(
             pendingFile,
-            { clientName: clientName || '', taskTitle: `Suggestion - ${title}` },
+            { clientId, clientName: clientName || '', taskTitle: `Suggestion - ${title}` },
             (pct) => {
               setSugQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct } : it)))
             }
@@ -124,6 +127,9 @@ export function UploadQueueProvider({ children }) {
           attachments.push({
             url: uploaded.url || uploaded.driveUrl,
             driveFileId: uploaded.driveFileId || uploaded.fileId,
+            mediaUid: uploaded.mediaUid || null,
+            dbMediaUid: uploaded.dbMediaUid || null,
+            dbStreamUrl: uploaded.dbStreamUrl || null,
             filename: uploaded.originalName || uploaded.filename || pendingFile.name,
             originalName: uploaded.originalName || pendingFile.name,
             size: uploaded.size || pendingFile.size,
@@ -202,7 +208,7 @@ export function UploadQueueProvider({ children }) {
           for (const file of pendingFiles) {
             const uploaded = await uploadFileToCrmDrive(
               file,
-              { clientName: clientName || 'Suggestions', taskTitle: title || 'Suggestion Media' },
+              { clientId, clientName: clientName || 'Suggestions', taskTitle: title || 'Suggestion Media' },
               (filePct) => {
                 const overallPct =
                   totalBytes > 0

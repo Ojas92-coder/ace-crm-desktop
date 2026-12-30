@@ -24,7 +24,9 @@ export default function TaskBuilder({ collapsed }) {
   const [aiUploads, setAiUploads] = useState([]) // [{ id, name, size, pct, status, uploadedFile, error }]
   const [uploadProgressMap, setUploadProgressMap] = useState({})
   const aiUploadPromisesRef = useRef({})
+  const aiUploadControllersRef = useRef({})
   const [dispatchQueue, setDispatchQueue] = useState([]) // [{ id, clientName, taskCount, titles, uploadIds, status, error }]
+  const [tbQueue, setTbQueue] = useState([]) // Manual task dispatches waiting for Drive uploads
   const [generating, setGenerating] = useState(false)
   const [suggestedTasks, setSuggestedTasks] = useState([])
   const [submittingAi, setSubmittingAi] = useState(false)
@@ -45,8 +47,9 @@ export default function TaskBuilder({ collapsed }) {
   const [manualAttachments, setManualAttachments] = useState([])
   const [manualUploadQueue, setManualUploadQueue] = useState([])
   const manualUploadPromisesRef = useRef({})
-  const [uploadingFiles, setUploadingFiles] = useState(false)
-  const [uploadPct, setUploadPct] = useState(0)
+  const manualUploadControllersRef = useRef({})
+  const manualUploadProgressRef = useRef({})
+  const manualDraftGenerationRef = useRef(0)
   const [submittingManual, setSubmittingManual] = useState(false)
 
   const [notice, setNotice] = useState(null)
@@ -128,6 +131,8 @@ export default function TaskBuilder({ collapsed }) {
 
     files.forEach((file, idx) => {
       const uploadId = `up_${Date.now()}_${idx}_${Math.random().toString(36).slice(2, 6)}`
+      const controller = new AbortController()
+      aiUploadControllersRef.current[uploadId] = controller
       const job = {
         id: uploadId,
         name: file.name,
@@ -141,15 +146,17 @@ export default function TaskBuilder({ collapsed }) {
 
       const promise = uploadFileToCrmDrive(
         file,
-        { clientName: selectedClientName, taskTitle: brief.trim().slice(0, 80) },
+        { clientId: clientId || null, clientName: selectedClientName, taskTitle: brief.trim().slice(0, 80) },
         (pct) => {
           setUploadProgressMap((prev) => ({ ...prev, [uploadId]: pct }))
           setAiUploads((prev) =>
             prev.map((u) => (u.id === uploadId ? { ...u, pct } : u))
           )
-        }
+        },
+        { signal: controller.signal }
       )
         .then((uploaded) => {
+          delete aiUploadControllersRef.current[uploadId]
           setUploadProgressMap((prev) => ({ ...prev, [uploadId]: 100 }))
           setAiUploads((prev) =>
             prev.map((u) =>
@@ -159,11 +166,16 @@ export default function TaskBuilder({ collapsed }) {
           return uploaded
         })
         .catch((err) => {
+          const cancelled = controller.signal.aborted || err.name === 'AbortError'
+          delete aiUploadControllersRef.current[uploadId]
           setAiUploads((prev) =>
             prev.map((u) =>
-              u.id === uploadId ? { ...u, status: 'error', error: err.message || 'Upload failed' } : u
+              u.id === uploadId
+                ? { ...u, status: cancelled ? 'cancelled' : 'error', error: cancelled ? null : err.message || 'Upload failed' }
+                : u
             )
           )
+          if (cancelled) return null
           throw err
         })
 
@@ -171,6 +183,13 @@ export default function TaskBuilder({ collapsed }) {
     })
 
     e.target.value = ''
+  }
+
+  function removeAiUpload(uploadId) {
+    aiUploadControllersRef.current[uploadId]?.abort()
+    delete aiUploadControllersRef.current[uploadId]
+    delete aiUploadPromisesRef.current[uploadId]
+    setAiUploads((prev) => prev.filter((item) => item.id !== uploadId))
   }
 
   async function handleGenerateAi() {
@@ -184,7 +203,7 @@ export default function TaskBuilder({ collapsed }) {
     const snapshotClientName = selectedClientName || 'Internal'
     const snapshotSource = source
     const snapshotBrief = brief.trim()
-    const snapshotUploads = aiUploads.filter((u) => u.status !== 'error')
+    const snapshotUploads = aiUploads.filter((u) => !['error', 'cancelled'].includes(u.status))
     const uploadIds = snapshotUploads.map((u) => u.id)
     const attachmentNames = snapshotUploads.map((u) => u.name).filter(Boolean)
 
@@ -309,6 +328,7 @@ export default function TaskBuilder({ collapsed }) {
           body: JSON.stringify({
             clientId: targetClientId || null,
             departmentId: resolveDepartmentId(t.department),
+            departmentName: t.department || null,
             assigneeId: t.assigneeId || null,
             title: t.title.trim(),
             description: descriptionText || null,
@@ -333,7 +353,7 @@ export default function TaskBuilder({ collapsed }) {
     const valid = suggestedTasks.filter((t) => String(t.title || '').trim())
     if (valid.length === 0) return
 
-    const activeUploads = aiUploads.filter((u) => u.status !== 'error')
+    const activeUploads = aiUploads.filter((u) => !['error', 'cancelled'].includes(u.status))
     const hasUploading = activeUploads.some((u) => u.status === 'uploading')
     const snapshotClientId = clientId
     const snapshotClientName = selectedClientName || 'Internal'
@@ -425,17 +445,29 @@ export default function TaskBuilder({ collapsed }) {
 
     for (const file of files) {
       const uid = `mu-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
-      setManualUploadQueue((prev) => [...prev, { id: uid, name: file.name, pct: 2, status: 'uploading' }])
+      const controller = new AbortController()
+      controller.draftGeneration = manualDraftGenerationRef.current
+      manualUploadControllersRef.current[uid] = controller
+      manualUploadProgressRef.current[uid] = 0
+      setManualUploadQueue((prev) => [...prev, { id: uid, name: file.name, size: file.size || 0, pct: 0, status: 'uploading' }])
 
       const p = uploadFileToCrmDrive(
         file,
-        { clientName: manualClientName, taskTitle: taskTitleSnap },
+        { clientId: manualClientId || null, clientName: manualClientName, taskTitle: taskTitleSnap },
         (pct) => {
+          manualUploadProgressRef.current[uid] = pct
           setManualUploadQueue((prev) => prev.map((x) => (x.id === uid ? { ...x, pct } : x)))
-        }
+          setTbQueue((prev) => prev.map((q) => {
+            if (!q.uploadIds?.includes(uid)) return q
+            const progress = q.uploadIds.reduce((sum, uploadId) => sum + Number(manualUploadProgressRef.current[uploadId] || 0), 0)
+            return { ...q, uploadPct: Math.round(progress / q.uploadIds.length) }
+          }))
+        },
+        { signal: controller.signal }
       )
         .then((uploaded) => {
-          if (uploaded) {
+          delete manualUploadControllersRef.current[uid]
+          if (uploaded && controller.draftGeneration === manualDraftGenerationRef.current) {
             setManualAttachments((prev) => [...prev, uploaded])
           }
           setManualUploadQueue((prev) => prev.filter((x) => x.id !== uid))
@@ -443,15 +475,26 @@ export default function TaskBuilder({ collapsed }) {
           return uploaded
         })
         .catch((err) => {
-          setManualUploadQueue((prev) => prev.filter((x) => x.id !== uid))
+          const cancelled = controller.signal.aborted || err.name === 'AbortError'
+          delete manualUploadControllersRef.current[uid]
           delete manualUploadPromisesRef.current[uid]
-          setNotice({ type: 'error', text: err.message || `Upload failed for ${file.name}` })
+          setManualUploadQueue((prev) => prev.map((x) =>
+            x.id === uid ? { ...x, status: cancelled ? 'cancelled' : 'error', error: cancelled ? null : err.message } : x
+          ))
+          if (!cancelled) setNotice({ type: 'error', text: err.message || `Upload failed for ${file.name}` })
           return null
         })
 
       manualUploadPromisesRef.current[uid] = p
     }
     e.target.value = ''
+  }
+
+  function cancelManualUpload(uploadId) {
+    manualUploadControllersRef.current[uploadId]?.abort()
+    setManualUploadQueue((prev) => prev.map((item) =>
+      item.id === uploadId ? { ...item, status: 'cancelled' } : item
+    ))
   }
 
   function inferTaskTypeFromFormat(fmt) {
@@ -470,10 +513,12 @@ export default function TaskBuilder({ collapsed }) {
     }
     setNotice(null)
 
-    const pendingPromises = Object.values(manualUploadPromisesRef.current)
+    const pendingUploadEntries = Object.entries(manualUploadPromisesRef.current)
+    const pendingPromises = pendingUploadEntries.map(([, promise]) => promise)
     const snapTitle = manualTitle.trim()
     const snapClientId = manualClientId && manualClientId !== 'custom' ? manualClientId : null
     const snapClientName = clients.find((c) => String(c.id) === String(manualClientId))?.name || 'Internal'
+    const snapDeptName = manualDept
     const snapDeptId = resolveDepartmentId(manualDept)
     const snapAssigneeId = manualAssigneeId || null
     const snapDueDate = manualDueDate || null
@@ -485,6 +530,11 @@ export default function TaskBuilder({ collapsed }) {
     const snapDesc = manualDesc.trim()
     const snapDriveUrl = manualDriveUrl.trim()
     const snapAttachments = [...manualAttachments]
+
+    manualDraftGenerationRef.current += 1
+    for (const [uploadId] of pendingUploadEntries) {
+      delete manualUploadPromisesRef.current[uploadId]
+    }
 
     // Reset form immediately so user can keep creating tasks without waiting
     setManualTitle('')
@@ -500,8 +550,15 @@ export default function TaskBuilder({ collapsed }) {
           id: queueId,
           clientName: snapClientName,
           brief: snapTitle,
-          status: 'processing',
-          uploadPct: 10,
+          status: 'waiting_upload',
+          uploadIds: pendingUploadEntries.map(([uploadId]) => uploadId),
+          fileNames: manualUploadQueue
+            .filter((item) => pendingUploadEntries.some(([uploadId]) => uploadId === item.id))
+            .map((item) => `${item.name} (${formatFileSize(item.size)})`),
+          uploadPct: Math.round(
+            pendingUploadEntries.reduce((sum, [uploadId]) => sum + Number(manualUploadProgressRef.current[uploadId] || 0), 0) /
+              Math.max(1, pendingUploadEntries.length)
+          ),
           createdCount: 0,
           createdTitles: [snapTitle],
           error: null,
@@ -510,7 +567,9 @@ export default function TaskBuilder({ collapsed }) {
       ])
 
       try {
-        const uploadedList = (await Promise.all(pendingPromises)).filter(Boolean)
+        const uploadResults = await Promise.all(pendingPromises)
+        const uploadedList = uploadResults.filter(Boolean)
+        setTbQueue((prev) => prev.map((q) => q.id === queueId ? { ...q, status: 'creating', uploadPct: 100 } : q))
         const attachmentsPayload = [
           ...snapAttachments,
           ...uploadedList,
@@ -529,6 +588,7 @@ export default function TaskBuilder({ collapsed }) {
           body: JSON.stringify({
             clientId: snapClientId,
             departmentId: snapDeptId,
+            departmentName: snapDeptName,
             assigneeId: snapAssigneeId,
             title: snapTitle,
             description: metaSummary || null,
@@ -543,7 +603,16 @@ export default function TaskBuilder({ collapsed }) {
         const d = await res.json().catch(() => ({}))
         if (!res.ok) throw new Error(d.error || d.message || 'Failed to create task')
         setTbQueue((prev) =>
-          prev.map((q) => (q.id === queueId ? { ...q, status: 'done', uploadPct: 100, createdCount: 1 } : q))
+          prev.map((q) => (q.id === queueId
+            ? {
+                ...q,
+                status: 'done',
+                uploadPct: 100,
+                createdCount: 1,
+                warning: uploadedList.length < uploadResults.length ? 'Task dispatched; one or more uploads were cancelled or failed.' : null,
+              }
+            : q
+          ))
         )
         loadTasksList()
       } catch (err) {
@@ -573,6 +642,7 @@ export default function TaskBuilder({ collapsed }) {
         body: JSON.stringify({
           clientId: snapClientId,
           departmentId: snapDeptId,
+          departmentName: snapDeptName,
           assigneeId: snapAssigneeId,
           title: snapTitle,
           description: metaSummary || null,
@@ -730,20 +800,22 @@ export default function TaskBuilder({ collapsed }) {
                           style={{
                             fontWeight: 700,
                             fontSize: 11.5,
-                            color: u.status === 'done' ? '#10b981' : u.status === 'error' ? '#ef4444' : '#6366f1',
+                            color: u.status === 'done' ? '#10b981' : u.status === 'error' ? '#ef4444' : u.status === 'cancelled' ? 'var(--muted)' : '#6366f1',
                           }}
                         >
                           {u.status === 'done'
                             ? 'Uploaded 100%'
                             : u.status === 'error'
                             ? u.error || 'Failed'
+                            : u.status === 'cancelled'
+                            ? 'Cancelled'
                             : `Uploading ${u.pct}%`}
                         </span>
                         <button
                           type="button"
-                          onClick={() => setAiUploads((prev) => prev.filter((item) => item.id !== u.id))}
+                          onClick={() => removeAiUpload(u.id)}
                           style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', padding: 0, fontWeight: 700 }}
-                          title="Remove"
+                          title={u.status === 'uploading' ? 'Stop upload' : 'Remove file'}
                         >
                           ×
                         </button>
@@ -1013,6 +1085,7 @@ export default function TaskBuilder({ collapsed }) {
 
       {/* MODE 2: MANUAL (All Original Dispatch Fields in Clean Design) */}
       {mode === 'manual' && (
+        <>
         <form className="tb-card" onSubmit={handleCreateManual}>
           <div className="tb-grid-2">
             <div className="tb-field">
@@ -1244,7 +1317,43 @@ export default function TaskBuilder({ collapsed }) {
                 style={{ padding: '7px 10px', fontSize: 12.5 }}
                 onChange={handleManualFileUpload}
               />
-              {uploadingFiles && <span className="tb-helper">Uploading to Drive... {uploadPct}%</span>}
+              {manualUploadQueue.length > 0 && (
+                <div style={{ display: 'grid', gap: 6, marginTop: 8 }} aria-live="polite">
+                  {manualUploadQueue.map((item) => (
+                      <div key={item.id} title={item.error || ''} style={{ display: 'grid', gap: 3, fontSize: 11.5, color: item.status === 'error' ? '#ef4444' : 'var(--muted)' }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8 }}>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {item.name} {item.size ? `(${formatFileSize(item.size)})` : ''}
+                        </span>
+                        <span style={{ whiteSpace: 'nowrap' }}>
+                          {item.status === 'cancelled' ? 'Cancelled' : item.status === 'error' ? (item.error || 'Failed') : `${item.pct}%`}
+                          <button
+                            type="button"
+                            onClick={() => item.status === 'uploading'
+                              ? cancelManualUpload(item.id)
+                              : setManualUploadQueue((prev) => prev.filter((queued) => queued.id !== item.id))
+                            }
+                            style={{ marginLeft: 8, border: 0, background: 'transparent', color: item.status === 'uploading' ? '#ef4444' : 'var(--muted)', cursor: 'pointer', fontWeight: 700 }}
+                            title={item.status === 'uploading' ? 'Stop upload' : 'Remove upload'}
+                          >
+                            {item.status === 'uploading' ? 'Stop' : 'Ã—'}
+                          </button>
+                        </span>
+                      </div>
+                      <div style={{ height: 4, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
+                        <div
+                          style={{
+                            width: `${Math.max(2, Math.min(100, item.pct || 0))}%`,
+                            height: '100%',
+                            background: item.status === 'error' ? '#ef4444' : item.status === 'cancelled' ? '#94a3b8' : '#6366f1',
+                            transition: 'width 0.2s ease',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div className="tb-field">
@@ -1303,7 +1412,7 @@ export default function TaskBuilder({ collapsed }) {
           )}
 
           <div className="tb-action-row">
-            <button type="submit" className="tb-btn-primary" disabled={submittingManual || uploadingFiles}>
+            <button type="submit" className="tb-btn-primary" disabled={submittingManual}>
               {submittingManual ? 'Dispatching...' : 'Dispatch into Operations'}
             </button>
             <span className="tb-helper">
@@ -1311,6 +1420,42 @@ export default function TaskBuilder({ collapsed }) {
             </span>
           </div>
         </form>
+        {tbQueue.length > 0 && (
+          <section className="tb-card" style={{ marginTop: 14 }}>
+            <div className="tb-suggest-head">
+              <div>
+                <h2>Dispatch queue ({tbQueue.length})</h2>
+                <p className="tb-suggest-sub">Tasks dispatch automatically when their uploads finish.</p>
+              </div>
+            </div>
+            <div style={{ display: 'grid', gap: 8 }}>
+              {tbQueue.map((item) => (
+                <div key={item.id} style={{ display: 'grid', gap: 6, padding: '10px 12px', borderRadius: 10, background: 'var(--card-2)', border: '1px solid var(--border)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 12.5 }}>
+                    <strong>{item.brief}</strong>
+                    <span style={{ color: item.status === 'error' ? '#ef4444' : item.status === 'done' ? '#10b981' : '#6366f1' }}>
+                      {item.status === 'waiting_upload'
+                        ? `Waiting for upload · ${item.uploadPct}%`
+                        : item.status === 'creating'
+                        ? 'Dispatching task…'
+                        : item.status === 'done'
+                        ? `Dispatched${item.warning ? ' · upload warning' : ''}`
+                        : `Failed: ${item.error}`}
+                    </span>
+                  </div>
+                  {item.fileNames?.length > 0 && <span className="tb-helper">{item.fileNames.join(', ')}</span>}
+                  {item.status === 'waiting_upload' && (
+                    <div style={{ height: 4, borderRadius: 999, background: 'var(--border)', overflow: 'hidden' }}>
+                      <div style={{ width: `${Math.max(2, Math.min(100, item.uploadPct || 0))}%`, height: '100%', background: '#6366f1', transition: 'width 0.2s ease' }} />
+                    </div>
+                  )}
+                  {item.warning && <span className="tb-helper" style={{ color: '#d97706' }}>{item.warning}</span>}
+                </div>
+              ))}
+            </div>
+          </section>
+        )}
+        </>
       )}
 
       {/* EXISTING TASKS LIST FROM DATABASE */}

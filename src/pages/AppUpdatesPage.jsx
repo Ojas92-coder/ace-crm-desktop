@@ -12,10 +12,9 @@ import {
   ShieldCheck,
 } from 'lucide-react'
 import { authFetch, resolveUrl } from '../utils/api'
+import { uploadFileToCrmDrive } from '../utils/driveUpload'
 import auth from '../utils/auth'
 import '../components/dashboard.css'
-
-const CHUNK_SIZE = 8 * 1024 * 1024 // 8 MB chunks
 
 function formatBytes(bytes) {
   const n = Number(bytes || 0)
@@ -104,64 +103,27 @@ export default function AppUpdatesPage({ collapsed }) {
 
     setUploading(true)
     setUploadPct(1)
-    setUploadStage('Initializing Primary & Backup DB storage...')
+    setUploadStage('Preparing Google Drive upload...')
 
     try {
-      const initRes = await authFetch('/api/app-updates/upload-init', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          fileName: selectedFile.name,
-          fileSize: selectedFile.size,
-          mimeType: selectedFile.type || 'application/octet-stream',
-        }),
-      })
-      const initData = await initRes.json().catch(() => ({}))
-      if (!initRes.ok || !initData.mediaUid) {
-        throw new Error(initData.error || initData.message || 'Failed to initialize upload')
-      }
+      setUploadStage('Uploading .exe to Google Drive...')
+      const uploaded = await uploadFileToCrmDrive(
+        selectedFile,
+        { taskTitle: `Ace OS Update ${cleanVer}`, driveStage: 'documents' },
+        (progress) => setUploadPct(Math.min(96, Number(typeof progress === 'number' ? progress : progress?.pct || 0)))
+      )
+      const driveUrl = uploaded?.webViewLink || uploaded?.url || uploaded?.driveUrl
+      const driveFileId = uploaded?.driveFileId || uploaded?.fileId
+      if (!uploaded?.mediaUid || !driveFileId || !driveUrl) throw new Error('Google Drive did not return a complete file reference')
 
-      const totalSize = selectedFile.size
-      let offset = 0
-      setUploadStage('Uploading .exe chunks to Primary & Backup DB...')
-
-      while (offset < totalSize) {
-        const end = Math.min(offset + CHUNK_SIZE, totalSize)
-        const chunkBlob = selectedFile.slice(offset, end)
-        const contentRange = `bytes ${offset}-${end - 1}/${totalSize}`
-
-        let lastErr = null
-        for (let attempt = 0; attempt < 3; attempt++) {
-          try {
-            const chunkRes = await authFetch('/api/app-updates/upload-chunk', {
-              method: 'PUT',
-              headers: {
-                'Content-Type': 'application/octet-stream',
-                'Content-Range': contentRange,
-                'x-media-uid': initData.mediaUid,
-              },
-              body: chunkBlob,
-            })
-            const cData = await chunkRes.json().catch(() => ({}))
-            if (!chunkRes.ok) throw new Error(cData.error || `Chunk upload failed (${chunkRes.status})`)
-            lastErr = null
-            break
-          } catch (err) {
-            lastErr = err
-          }
-        }
-        if (lastErr) throw lastErr
-
-        offset = end
-        setUploadPct(Math.min(96, Math.round((offset / totalSize) * 100)))
-      }
-
-      setUploadStage('Publishing release & notifying all users...')
+      setUploadStage('Saving release details & notifying all users...')
       const pubRes = await authFetch('/api/app-updates/publish', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          mediaUid: initData.mediaUid,
+          mediaUid: uploaded.mediaUid,
+          driveFileId,
+          driveUrl,
           version: cleanVer,
           releaseDate,
           fileName: selectedFile.name,
@@ -224,7 +186,7 @@ export default function AppUpdatesPage({ collapsed }) {
             </span>
           </div>
           <p className="page-subtitle">
-            Upload new Windows <code>.exe</code> builds to Primary &amp; Backup DB — users get instant 1-click Update in the left sidebar
+            Upload Windows <code>.exe</code> builds to Google Drive — users get instant 1-click Update in the left sidebar
           </p>
         </div>
         <div className="page-header-actions" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
@@ -296,7 +258,7 @@ export default function AppUpdatesPage({ collapsed }) {
               <div>
                 <div style={{ fontSize: 15, fontWeight: 800, color: 'var(--text)' }}>Publish New Desktop Update (.exe)</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  Saved in Primary DB + Backup DB (chunked) with instant rollout to all users
+                  Saved in Google Drive with a database reference and instant rollout to all users
                 </div>
               </div>
             </div>
@@ -367,7 +329,7 @@ export default function AppUpdatesPage({ collapsed }) {
                   <div>
                     <div style={{ fontSize: 13, fontWeight: 750, color: 'var(--text)' }}>Select Windows Installer (.exe) *</div>
                     <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-                      Stored chunked in Primary DB &amp; Backup DB
+                      Stored in Google Drive
                     </div>
                   </div>
                   <label

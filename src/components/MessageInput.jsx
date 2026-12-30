@@ -74,6 +74,7 @@ export default function MessageInput({
         const result = await uploadFileToCrmDrive(
           file,
           {
+            clientId,
             clientName: job.clientName || clientName,
             taskTitle: job.taskTitle || `Chat - ${conversationTitle}`,
           },
@@ -85,12 +86,17 @@ export default function MessageInput({
           }
         )
         const driveFileId = result?.driveFileId || result?.fileId || null
-        const url = result?.url || result?.driveUrl || null
+        const dbMediaUid = result?.dbMediaUid || null
+        const dbStreamUrl = result?.dbStreamUrl || null
+        const url = dbStreamUrl || result?.url || result?.driveUrl || null
         if (!driveFileId && !url) throw new Error(`Drive upload did not return a file reference for ${file.name}`)
         uploaded = {
           uploadId: job.uploadId,
           status: 'complete',
           driveFileId,
+          mediaUid: result?.mediaUid || null,
+          dbMediaUid,
+          dbStreamUrl,
           url,
           filename: result.originalName || result.filename || file.name,
           originalName: file.name,

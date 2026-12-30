@@ -244,7 +244,7 @@ export default function MyWork({ collapsed }) {
 
   async function submitDeliverableToTask(
     task,
-    { driveUrl, driveFileId, fileName, fileSizeBytes, changeNote, includeOldVideo }
+    { driveUrl, driveFileId, mediaUid, fileName, fileSizeBytes, changeNote, includeOldVideo }
   ) {
     const tid = task._id || task.id
     const res = await authFetch(`/api/tasks/${tid}/uploads`, {
@@ -253,6 +253,7 @@ export default function MyWork({ collapsed }) {
       body: JSON.stringify({
         driveUrl,
         driveFileId: driveFileId || null,
+        mediaUid: mediaUid || null,
         fileName: fileName || 'Deliverable',
         fileSizeBytes: Number(fileSizeBytes || 0),
         changeNote: changeNote || '',
@@ -322,8 +323,10 @@ export default function MyWork({ collapsed }) {
       const uploaded = await uploadFileToCrmDrive(
         file,
         {
+          clientId: taskSnapshot.clientId?.id || taskSnapshot.client_id || null,
           clientName: newJob.clientName,
           taskTitle: newJob.taskTitle,
+          driveStage: 'in_review',
         },
         (pct) => updateQueueJob(jobId, { pct })
       )
@@ -331,13 +334,15 @@ export default function MyWork({ collapsed }) {
       const driveUrl = uploaded.webViewLink || uploaded.previewUrl || uploaded.url
       const fileName = uploaded.originalName || uploaded.filename || file.name
       const driveFileId = uploaded.driveFileId || uploaded.id || null
+      const mediaUid = uploaded.mediaUid || null
 
       const latestJob = queueRef.current.find((j) => j.id === jobId)
       if (latestJob?.queuedSubmit) {
-        updateQueueJob(jobId, { status: 'submitting', pct: 100, driveUrl, driveFileId, fileName })
+        updateQueueJob(jobId, { status: 'submitting', pct: 100, driveUrl, driveFileId, mediaUid, fileName })
         await submitDeliverableToTask(taskSnapshot, {
           driveUrl,
           driveFileId,
+          mediaUid,
           fileName,
           fileSizeBytes: newJob.fileSize,
           changeNote: latestJob.changeNote || '',
@@ -349,7 +354,7 @@ export default function MyWork({ collapsed }) {
           setSubmissionQueue((prev) => prev.filter((x) => x.id !== jobId))
         }, 5000)
       } else {
-        updateQueueJob(jobId, { status: 'uploaded', pct: 100, driveUrl, driveFileId, fileName })
+        updateQueueJob(jobId, { status: 'uploaded', pct: 100, driveUrl, driveFileId, mediaUid, fileName })
       }
     } catch (err) {
       updateQueueJob(jobId, { status: 'failed', error: err.message || 'Upload failed' })
@@ -406,6 +411,7 @@ export default function MyWork({ collapsed }) {
       await submitDeliverableToTask(selectedTask, {
         driveUrl: url,
         driveFileId: fileId,
+        mediaUid: finishedUploadJob?.mediaUid || null,
         fileName,
         fileSizeBytes: finishedUploadJob?.fileSize || 0,
         changeNote: note,

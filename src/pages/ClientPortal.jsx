@@ -32,7 +32,7 @@ import {
 } from 'lucide-react'
 import { authFetch, resolveUrl } from '../utils/api'
 import auth from '../utils/auth'
-import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks, uploadFileToCrmDrive } from '../utils/driveUpload'
+import { buildAuthenticatedDbStreamUrl, buildAuthenticatedDriveStreamUrl, downloadFileInChunks, uploadFileToCrmDrive } from '../utils/driveUpload'
 import TaskAttachmentsBar, { extractDriveFileId } from '../components/TaskAttachmentsBar'
 import ChatVideoPlayer from '../components/ChatVideoPlayer'
 import './client-portal.css'
@@ -110,6 +110,8 @@ function createChatUploadId() {
 function getChatAttachmentSource(attachment) {
   const driveFileId = String(attachment?.driveFileId || attachment?.fileId || '').trim()
   const filename = attachment?.originalName || attachment?.filename || 'Chat attachment'
+  const mediaUid = String(attachment?.dbMediaUid || '').trim()
+  if (mediaUid) return buildAuthenticatedDbStreamUrl(mediaUid, filename)
   if (driveFileId) return buildAuthenticatedDriveStreamUrl(driveFileId, filename)
   const url = String(attachment?.url || '').trim()
   if (/^\/uploads\/[a-zA-Z0-9._-]+$/.test(url)) return resolveUrl(url)
@@ -127,6 +129,10 @@ function isChatVideo(attachment) {
   const type = String(attachment?.mimetype || attachment?.mimeType || '').toLowerCase()
   const name = String(attachment?.originalName || attachment?.filename || '')
   return type.startsWith('video/') || /\.(mp4|mov|webm|m4v|mkv|avi)$/i.test(name)
+}
+
+function isChatMediaPlaceholder(text) {
+  return !String(text || '').trim() || /^(?:shared media|.*attachment)$/i.test(String(text || '').trim())
 }
 
 function renderChatText(text, isMine) {
@@ -288,9 +294,14 @@ export default function ClientPortal() {
   const [selectedChatGroupId, setSelectedChatGroupId] = useState('')
   const [groupMessages, setGroupMessages] = useState([])
   const [groupChatInput, setGroupChatInput] = useState('')
+  const [groupMentionQuery, setGroupMentionQuery] = useState(null)
+  const [groupMentions, setGroupMentions] = useState([])
+  const [groupAttachments, setGroupAttachments] = useState([])
+  const [groupUploadJobs, setGroupUploadJobs] = useState([])
   const [sendingGroup, setSendingGroup] = useState(false)
   const chatMessagesEndRef = useRef(null)
   const chatFileInputRef = useRef(null)
+  const groupFileInputRef = useRef(null)
   const [feedbackTarget, setFeedbackTarget] = useState(null)
   const [feedbackRating, setFeedbackRating] = useState(5)
   const [feedbackText, setFeedbackText] = useState('')
@@ -800,6 +811,24 @@ export default function ClientPortal() {
     setChatMentionQuery(null)
   }
 
+  function handleGroupChatInputChange(event) {
+    const value = event.target.value
+    setGroupChatInput(value)
+    const match = value.match(/(?:^|\s)@([A-Za-z0-9_.-]*)$/)
+    setGroupMentionQuery(match ? match[1].toLowerCase() : null)
+  }
+
+  function insertGroupMention(member) {
+    const tag = `@${String(member.name || 'member').replace(/[^A-Za-z0-9_.-]/g, '')}`
+    const updated = groupChatInput.replace(/(?:^|\s)@([A-Za-z0-9_.-]*)$/, (match) =>
+      `${match.startsWith(' ') ? ' ' : ''}${tag} `
+    )
+    setGroupChatInput(updated)
+    setGroupMentions((prev) => prev.some((item) => Number(item.id) === Number(member.id))
+      ? prev : [...prev, { id: Number(member.id), name: member.name }])
+    setGroupMentionQuery(null)
+  }
+
   function handleChatFileSelect(event) {
     const selectedFiles = Array.from(event.target.files || [])
     event.target.value = ''
@@ -832,7 +861,7 @@ export default function ClientPortal() {
       if (!uploaded) {
         const result = await uploadFileToCrmDrive(
           file,
-          { clientName: job.clientName, taskTitle: job.taskTitle },
+          { clientId: job.clientId || client?.id || null, clientName: job.clientName, taskTitle: job.taskTitle },
           (progress) => {
             const pct = typeof progress === 'number' ? progress : Number(progress?.pct || 0)
             setChatUploadJobs((prev) =>
@@ -841,7 +870,9 @@ export default function ClientPortal() {
           }
         )
         const driveFileId = result?.driveFileId || result?.fileId || null
-        const url = result?.url || result?.driveUrl || null
+        const dbMediaUid = result?.dbMediaUid || null
+        const dbStreamUrl = result?.dbStreamUrl || null
+        const url = dbStreamUrl || result?.url || result?.driveUrl || null
         if (!driveFileId && !url) {
           throw new Error(`Drive upload did not return a file reference for ${file.name}`)
         }
@@ -849,6 +880,9 @@ export default function ClientPortal() {
           uploadId: job.uploadId,
           status: 'complete',
           driveFileId,
+          mediaUid: result?.mediaUid || null,
+          dbMediaUid,
+          dbStreamUrl,
           url,
           filename: result.originalName || result.filename || file.name,
           originalName: file.name,
@@ -971,17 +1005,103 @@ export default function ClientPortal() {
     return () => clearInterval(timer)
   }, [client?.id, selectedChatGroupId, navTab])
 
+  function handleGroupFileSelect(event) {
+    const selectedFiles = Array.from(event.target.files || [])
+    event.target.value = ''
+    if (selectedFiles.length === 0) return
+    const supportedFiles = selectedFiles.filter((file) => getChatMediaMimeType(file))
+    const availableSlots = Math.max(0, 10 - groupAttachments.length)
+    const accepted = supportedFiles.slice(0, availableSlots)
+    setGroupAttachments((prev) => [
+      ...prev,
+      ...accepted.map((file) => ({ file, uploadId: createChatUploadId() })),
+    ])
+    if (supportedFiles.length !== selectedFiles.length) {
+      setChatError('Only image and video files can be attached.')
+    } else if (supportedFiles.length > availableSlots) {
+      setChatError('You can attach up to 10 files per message.')
+    } else {
+      setChatError('')
+    }
+  }
+
+  async function uploadGroupChatAttachment(job) {
+    setGroupUploadJobs((prev) => prev.map((item) => item.uploadId === job.uploadId
+      ? { ...item, status: 'uploading', pct: 0, error: '' } : item))
+    try {
+      const file = getChatUploadFile(job.file)
+      let uploaded = job.uploaded
+      if (!uploaded) {
+        const result = await uploadFileToCrmDrive(file, { clientId: job.clientId || client?.id || null, clientName: job.clientName, taskTitle: job.taskTitle }, (progress) => {
+          const pct = typeof progress === 'number' ? progress : Number(progress?.pct || 0)
+          setGroupUploadJobs((prev) => prev.map((item) => item.uploadId === job.uploadId ? { ...item, pct } : item))
+        })
+        const driveFileId = result?.driveFileId || result?.fileId || null
+        const dbMediaUid = result?.dbMediaUid || null
+        const dbStreamUrl = result?.dbStreamUrl || null
+        const url = dbStreamUrl || result?.url || result?.driveUrl || null
+        if (!driveFileId && !url) throw new Error(`Drive upload did not return a file reference for ${file.name}`)
+        uploaded = {
+          uploadId: job.uploadId,
+          status: 'complete',
+          driveFileId,
+          mediaUid: result?.mediaUid || null,
+          dbMediaUid,
+          dbStreamUrl,
+          url,
+          filename: result.originalName || result.filename || file.name,
+          originalName: file.name,
+          size: result.size || file.size,
+          mimetype: getChatMediaMimeType(file),
+        }
+        setGroupUploadJobs((prev) => prev.map((item) => item.uploadId === job.uploadId ? { ...item, uploaded } : item))
+      }
+      const response = await authFetch(
+        `/api/clients/${job.clientId}/portal-groups/${job.groupId}/messages/${job.messageId}/attachments/${encodeURIComponent(job.uploadId)}`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attachment: uploaded }) }
+      )
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}))
+        throw new Error(data.message || data.error || `Could not finish uploading ${file.name}`)
+      }
+      setGroupUploadJobs((prev) => prev.filter((item) => item.uploadId !== job.uploadId))
+      void handleSelectChatGroup(job.groupId)
+    } catch (error) {
+      await authFetch(
+        `/api/clients/${job.clientId}/portal-groups/${job.groupId}/messages/${job.messageId}/attachments/${encodeURIComponent(job.uploadId)}`,
+        { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'failed' }) }
+      ).catch(() => {})
+      setGroupUploadJobs((prev) => prev.map((item) => item.uploadId === job.uploadId
+        ? { ...item, status: 'failed', error: error.message || 'Upload failed' } : item))
+      void handleSelectChatGroup(job.groupId)
+    }
+  }
+
   async function handleSendGroupMessage(e) {
     e.preventDefault()
-    if (!client || !selectedChatGroupId || !groupChatInput.trim()) return
+    if (!client || !selectedChatGroupId || (!groupChatInput.trim() && groupAttachments.length === 0)) return
     const text = groupChatInput.trim()
+    const pending = [...groupAttachments]
+    const activeGroup = portalGroups.find((g) => String(g.id) === String(selectedChatGroupId))
     setSendingGroup(true)
     setChatError('')
     try {
+      const placeholders = pending.map(({ file, uploadId }) => ({
+        uploadId,
+        filename: file.name,
+        originalName: file.name,
+        size: file.size,
+        mimetype: getChatMediaMimeType(file),
+        status: 'uploading',
+      }))
       const res = await authFetch(`/api/clients/${client.id}/portal-groups/${selectedChatGroupId}/messages`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({
+          message: text,
+          attachments: placeholders,
+          mentions: groupMentions,
+        }),
       })
       if (!res.ok) {
         const d = await res.json().catch(() => ({}))
@@ -990,8 +1110,26 @@ export default function ClientPortal() {
       const resData = await res.json().catch(() => null)
       const createdMsg = resData?.id ? resData : resData?.message || null
       setGroupChatInput('')
+      setGroupAttachments([])
+      setGroupMentions([])
+      setGroupMentionQuery(null)
       if (createdMsg) {
         setGroupMessages((prev) => [...prev, createdMsg])
+        const jobs = pending.map(({ file, uploadId }) => ({
+          file,
+          uploadId,
+          messageId: createdMsg.id,
+          groupId: selectedChatGroupId,
+          clientId: client.id,
+          clientName: client.name || '',
+          taskTitle: `Group - ${activeGroup?.title || 'Chat'}`,
+        }))
+        if (jobs.length > 0) {
+          setGroupUploadJobs((prev) => [...prev, ...jobs.map((job) => ({ ...job, status: 'queued', pct: 0 }))])
+          for (const job of jobs) void uploadGroupChatAttachment(job)
+        }
+      } else if (pending.length > 0) {
+        throw new Error('The group message was sent without an upload reference; refresh before retrying.')
       }
       await handleSelectChatGroup(selectedChatGroupId)
       loadPortal(true)
@@ -1089,7 +1227,7 @@ export default function ClientPortal() {
       if (pendingFile) {
         const uploaded = await uploadFileToCrmDrive(
           pendingFile,
-          { clientName: client.name || '', taskTitle: title || pendingFile.name },
+          { clientId: client.id || null, clientName: client.name || '', taskTitle: title || pendingFile.name },
           (pct) => {
             setTbQueue((prev) => prev.map((it) => (it.id === qid ? { ...it, pct } : it)))
           }
@@ -1097,6 +1235,9 @@ export default function ClientPortal() {
         attachments.push({
           url: uploaded.url || uploaded.driveUrl,
           driveFileId: uploaded.driveFileId || uploaded.fileId,
+          mediaUid: uploaded.mediaUid || null,
+          dbMediaUid: uploaded.dbMediaUid || null,
+          dbStreamUrl: uploaded.dbStreamUrl || null,
           filename: uploaded.originalName || uploaded.filename || pendingFile.name,
           originalName: uploaded.originalName || pendingFile.name,
           size: uploaded.size || pendingFile.size,
@@ -3030,14 +3171,59 @@ export default function ClientPortal() {
                         ) : (
                           groupMessages.map((gm) => {
                             const isMine = Number(gm.sender_id) === Number(currentUser?.id)
+                            const media = Array.isArray(gm.attachments) ? gm.attachments : []
+                            const hasVideo = media.some(isChatVideo)
                             const ts = gm.created_at
                               ? new Date(gm.created_at).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })
                               : ''
                             return (
                               <div key={gm.id} className={`cp-chat-message-row ${isMine ? 'is-mine' : 'is-theirs'}`}>
-                                <div className={`cp-chat-message ${isMine ? 'is-mine' : 'is-theirs'}`}>
+                                <div className={`cp-chat-message ${isMine ? 'is-mine' : 'is-theirs'}${hasVideo ? ' has-video' : ''}${media.length > 0 && isChatMediaPlaceholder(gm.text) ? ' media-only' : ''}`}>
                                   {!isMine && <span className="cp-chat-message-author">{gm.sender_name || 'Member'}</span>}
-                                  {gm.text && <p>{renderChatMessageText(gm.text, isMine)}</p>}
+                                  {gm.text && !(media.length > 0 && isChatMediaPlaceholder(gm.text)) && (
+                                    <p>{renderChatText(gm.text, isMine)}</p>
+                                  )}
+                                  {media.length > 0 && (
+                                    <div className="cp-chat-media-grid">
+                                      {media.map((attachment, mediaIndex) => {
+                                        const src = getChatAttachmentSource(attachment)
+                                        const name = attachment.originalName || attachment.filename || 'Group file'
+                                        const sizeLabel = formatFileSize(attachment.size || attachment.fileSize || attachment.file_size_bytes)
+                                        if (attachment.status === 'uploading' || attachment.status === 'failed') {
+                                          return <div className="cp-chat-pending-media" key={`${gm.id}-${mediaIndex}`}>
+                                            <span>{name}</span>
+                                            <small>{attachment.status === 'uploading' ? 'File is being sent…' : 'Could not send file'}</small>
+                                          </div>
+                                        }
+                                        if (!src) return null
+                                        return (
+                                          <div className="cp-chat-media-item" key={`${gm.id}-${mediaIndex}`}>
+                                            {isChatVideo(attachment) ? (
+                                              <ChatVideoPlayer attachment={attachment} src={src} name={name} />
+                                            ) : isChatImage(attachment) ? (
+                                              <img src={src} alt={name} loading="lazy" />
+                                            ) : (
+                                              <a href={src} target="_blank" rel="noreferrer">{name}</a>
+                                            )}
+                                            <div className="cp-chat-media-actions">
+                                              <span>{name}{sizeLabel ? ` · ${sizeLabel}` : ''}</span>
+                                              <button
+                                                type="button"
+                                                onClick={() => downloadChatAttachment(attachment, `grp-${gm.id}-${mediaIndex}`)}
+                                                disabled={Boolean(chatDownloadState)}
+                                                aria-label={`Download ${name}`}
+                                              >
+                                                <Download size={13} />
+                                                {chatDownloadState?.key === `grp-${gm.id}-${mediaIndex}`
+                                                  ? `${chatDownloadState.pct}%`
+                                                  : 'Download'}
+                                              </button>
+                                            </div>
+                                          </div>
+                                        )
+                                      })}
+                                    </div>
+                                  )}
                                   {ts && <time>{ts}</time>}
                                 </div>
                               </div>
@@ -3048,22 +3234,110 @@ export default function ClientPortal() {
 
                       <form className="cp-chat-composer" onSubmit={handleSendGroupMessage}>
                         {chatError && <p className="cp-chat-error" role="alert">{chatError}</p>}
+                        {groupAttachments.length > 0 && (
+                          <div className="cp-chat-staged-media">
+                            {groupAttachments.map((item, index) => (
+                              <div key={`${item.file.name}-${index}`} className="cp-chat-staged-file">
+                                {String(item.file.type || '').startsWith('video/') ? <Film size={15} /> : <ImageIcon size={15} />}
+                                <span title={item.file.name}>{item.file.name}</span>
+                                <small>{formatFileSize(item.file.size)}</small>
+                                <button
+                                  type="button"
+                                  onClick={() => setGroupAttachments((prev) => prev.filter((_, i) => i !== index))}
+                                  disabled={sendingGroup}
+                                  aria-label={`Remove ${item.file.name}`}
+                                >
+                                  <X size={13} />
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {groupUploadJobs.length > 0 && (
+                          <div className="cp-chat-background-uploads" role="status">
+                            {groupUploadJobs.map((job) => (
+                              <div key={job.uploadId}>
+                                <span>{job.status === 'failed' ? `Upload failed: ${job.file.name}` : `Uploading ${job.file.name}`}</span>
+                                <strong>{job.status === 'failed'
+                                  ? <button type="button" onClick={() => void uploadGroupChatAttachment(job)}>Retry</button>
+                                  : job.status === 'queued' ? 'Queued' : `${job.pct}%`}</strong>
+                                <i><b style={{ width: `${job.pct || 0}%` }} /></i>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {(() => {
+                          if (groupMentionQuery === null) return null
+                          const groupMembersOnly = (activeGroup?.members || []).filter(
+                            (m) =>
+                              Number(m.id) !== Number(currentUser?.id) &&
+                              `${m.name || ''} ${m.role || ''}`.toLowerCase().includes(groupMentionQuery)
+                          )
+                          if (groupMembersOnly.length === 0) return null
+                          return (
+                            <div className="cp-chat-mention-popover">
+                              {groupMembersOnly.slice(0, 10).map((member) => (
+                                <button
+                                  key={member.id}
+                                  type="button"
+                                  onClick={() => insertGroupMention(member)}
+                                >
+                                  <AtSign size={13} />
+                                  <span>{member.name}</span>
+                                  <small>{String(member.role || '').toLowerCase() === 'client' ? 'Client' : 'Group Member'}</small>
+                                </button>
+                              ))}
+                            </div>
+                          )
+                        })()}
+                        <input
+                          ref={groupFileInputRef}
+                          type="file"
+                          accept="image/*,video/*"
+                          multiple
+                          hidden
+                          onChange={handleGroupFileSelect}
+                        />
                         <div className="cp-chat-composer-row">
+                          <button
+                            type="button"
+                            className="cp-chat-tool-button"
+                            onClick={() => groupFileInputRef.current?.click()}
+                            disabled={sendingGroup || groupAttachments.length >= 10}
+                            title="Attach videos, images, or files"
+                            aria-label="Attach videos, images, or files"
+                          >
+                            <Paperclip size={17} />
+                          </button>
                           <textarea
                             rows={2}
                             value={groupChatInput}
-                            onChange={(e) => setGroupChatInput(e.target.value)}
+                            onChange={handleGroupChatInputChange}
                             onKeyDown={(e) => {
                               if (e.key === 'Enter' && !e.shiftKey) {
                                 e.preventDefault()
+                                if (groupMentionQuery !== null) {
+                                  const firstMatch = (activeGroup?.members || []).find(
+                                    (m) =>
+                                      Number(m.id) !== Number(currentUser?.id) &&
+                                      `${m.name || ''} ${m.role || ''}`.toLowerCase().includes(groupMentionQuery)
+                                  )
+                                  if (firstMatch) {
+                                    insertGroupMention(firstMatch)
+                                    return
+                                  }
+                                }
                                 handleSendGroupMessage(e)
+                              } else if (e.key === 'Escape' && groupMentionQuery !== null) {
+                                setGroupMentionQuery(null)
                               }
                             }}
+                            placeholder={`Message ${activeGroup?.title || 'group'}... (Type @ to mention group members)`}
                             aria-label={`Message ${activeGroup?.title}`}
                             maxLength={5000}
                             disabled={sendingGroup}
                           />
-                          <button type="submit" disabled={sendingGroup || !groupChatInput.trim()}>
+                          <button type="submit" disabled={sendingGroup || (!groupChatInput.trim() && groupAttachments.length === 0)}>
                             <Send size={15} />
                             <span>{sendingGroup ? 'Sending' : 'Send'}</span>
                           </button>
@@ -3119,9 +3393,9 @@ export default function ClientPortal() {
                               key={message.id}
                               className={`cp-chat-message-row ${isMine ? 'is-mine' : 'is-theirs'}`}
                             >
-                              <div className={`cp-chat-message ${isMine ? 'is-mine' : 'is-theirs'}${hasVideo ? ' has-video' : ''}`}>
+                              <div className={`cp-chat-message ${isMine ? 'is-mine' : 'is-theirs'}${hasVideo ? ' has-video' : ''}${media.length > 0 && isChatMediaPlaceholder(message.message_text) ? ' media-only' : ''}`}>
                                 {!isMine && <span className="cp-chat-message-author">{message.sender_name || activeChatDealer.name}</span>}
-                                {message.message_text && !(media.length > 0 && message.message_text.trim() === 'Shared media') && (
+                                {message.message_text && !(media.length > 0 && isChatMediaPlaceholder(message.message_text)) && (
                                   <p>{renderChatText(message.message_text, isMine)}</p>
                                 )}
                                 {media.length > 0 && (

@@ -22,6 +22,7 @@ export default function ChatVideoPlayer({ attachment, src, name }) {
 
   const driveId = String(
     attachment?.driveFileId ||
+    attachment?.driveId ||
     attachment?.fileId ||
     extractDriveFileId(attachment) ||
     ''

@@ -51,7 +51,7 @@ export default function FilesDrive({ collapsed }) {
       setUploadQueue((prev) => [{ id: qid, name: file.name, pct: 2, status: 'uploading', error: '' }, ...prev])
       uploadFileToCrmDrive(
         file,
-        { clientName, taskTitle: 'Drive Library Upload' },
+        { clientId: clientFilter || null, clientName, taskTitle: 'Drive Library Upload' },
         (pct) => setUploadQueue((prev) => prev.map((x) => (x.id === qid ? { ...x, pct } : x)))
       )
         .then((uploaded) => {
@@ -178,13 +178,21 @@ export default function FilesDrive({ collapsed }) {
               {uploads.map((u) => {
                 const mediaAtt = {
                   url: u.drive_url || (u.local_path ? `/uploads/${u.local_path.split(/[\\/]/).pop()}` : ''),
+                  driveFileId: u.drive_file_id || null,
                   originalName: u.file_name,
                   filename: u.file_name,
                   size: u.file_size_bytes || 0,
                 }
                 return (
                   <tr key={u.id} style={{ borderBottom: '1px solid var(--border)' }}>
-                    <td style={{ padding: '12px 16px', fontWeight: 600, fontSize: 13 }}>{u.file_name}</td>
+                    <td style={{ padding: '12px 16px', fontWeight: 600, fontSize: 13 }}>
+                      <div>{u.file_name}</div>
+                      {u.drive_sync_status && (
+                        <small style={{ color: u.drive_sync_status === 'synced' ? '#059669' : u.drive_sync_status === 'failed' ? '#dc2626' : 'var(--muted)' }}>
+                          Drive status: {u.drive_sync_status}
+                        </small>
+                      )}
+                    </td>
                     <td style={{ padding: '12px 16px', fontSize: 12, color: 'var(--muted)' }}>
                       <div>{u.client_name || 'General'}</div>
                       <div>{u.task_title || ''}</div>

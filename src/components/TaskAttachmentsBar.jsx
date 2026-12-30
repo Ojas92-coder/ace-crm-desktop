@@ -2,10 +2,10 @@ import React, { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Play, Download, Maximize2, X, FileText, GripHorizontal, Minus, Eye, Volume2, ExternalLink } from 'lucide-react'
 import { resolveUrl } from '../utils/api'
-import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
+import { buildAuthenticatedDbStreamUrl, buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
 
 export function extractDriveFileId(att) {
-  if (att?.driveFileId) return String(att.driveFileId).trim()
+  if (att?.driveFileId || att?.driveId) return String(att.driveFileId || att.driveId).trim()
   const raw = String(att?.url || att?.playUrl || att?.webViewLink || att?.path || '')
   const m1 = raw.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)
   if (m1) return m1[1]
@@ -38,12 +38,14 @@ export function formatFileSize(bytes) {
 }
 
 export function getAttachmentUrls(att) {
-  const rawUrl = String(att?.url || att?.playUrl || att?.webViewLink || att?.path || '')
-  const fullUrl = rawUrl.startsWith('http')
+  const mediaUid = String(att?.dbMediaUid || '').trim()
+  const rawUrl = String(att?.url || att?.playUrl || att?.webViewLink || att?.path || att?.dbStreamUrl || '')
+  const dbStreamUrl = mediaUid ? buildAuthenticatedDbStreamUrl(mediaUid, att?.originalName || att?.filename || '') : ''
+  const fullUrl = dbStreamUrl || (rawUrl.startsWith('http')
     ? rawUrl
     : rawUrl
     ? resolveUrl(rawUrl.startsWith('/') ? rawUrl : `/${rawUrl}`)
-    : ''
+    : '')
   const driveId = extractDriveFileId(att)
   const name = att?.originalName || att?.filename || att?.name || 'Attachment'
   const mime = String(att?.mimetype || att?.mimeType || '').toLowerCase()
@@ -81,13 +83,18 @@ export function getAttachmentUrls(att) {
     att?.type === 'external_link' ||
     (!driveId && !isImage && !isPdf && !isAudio && !isTextCode && !isVideo && /^https?:\/\//i.test(rawUrl))
 
-  const originalStreamUrl = driveId ? buildAuthenticatedDriveStreamUrl(driveId, name) : fullUrl
+  const originalStreamUrl = driveId
+    ? buildAuthenticatedDriveStreamUrl(driveId, name)
+    : mediaUid
+    ? buildAuthenticatedDbStreamUrl(mediaUid, name)
+    : fullUrl
   const adaptivePreviewUrl = driveId ? `https://drive.google.com/file/d/${driveId}/preview` : fullUrl
   const sizeBytes = Number(att?.size || att?.file_size_bytes || 0)
 
   return {
     name,
     driveId,
+    mediaUid,
     isImage,
     isPdf,
     isAudio,

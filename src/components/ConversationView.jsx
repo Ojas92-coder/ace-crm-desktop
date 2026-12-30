@@ -3,13 +3,15 @@ import { Hash, Building2, RefreshCw, Sparkles, MessageSquare, Download } from 'l
 import MessageInput from './MessageInput'
 import api, { resolveUrl } from '../utils/api'
 import { getUser } from '../utils/auth'
-import { buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
+import { buildAuthenticatedDbStreamUrl, buildAuthenticatedDriveStreamUrl, downloadFileInChunks } from '../utils/driveUpload'
 import { extractDriveFileId, formatFileSize } from './TaskAttachmentsBar'
 import ChatVideoPlayer from './ChatVideoPlayer'
 
 function getAttachmentUrl(attachment) {
   const driveFileId = String(attachment?.driveFileId || attachment?.fileId || '').trim()
   const filename = attachment?.originalName || attachment?.filename || 'Chat attachment'
+  const mediaUid = String(attachment?.dbMediaUid || '').trim()
+  if (mediaUid) return buildAuthenticatedDbStreamUrl(mediaUid, filename)
   if (driveFileId) return buildAuthenticatedDriveStreamUrl(driveFileId, filename)
   const url = String(attachment?.url || '').trim()
   if (/^\/uploads\/[a-zA-Z0-9._-]+$/.test(url)) return resolveUrl(url)
@@ -311,7 +313,7 @@ export default function ConversationView({ conversation }){
         allowAttachments={isClient}
         clientName={conversation.client?.name || ''}
         conversationTitle={conversation.title || 'Client conversation'}
-        clientId={isClient ? clientId : null}
+        clientId={conversation.client?.id || conversation.client?._id || (isClient ? clientId : null)}
       />
     </div>
   )

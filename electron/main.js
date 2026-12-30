@@ -10,6 +10,23 @@ let mainWindow = null;
 let tray = null;
 let isQuitting = false;
 
+if (isDev) {
+  const devCacheRoot = path.resolve(
+    process.env.ACE_CRM_ELECTRON_CACHE || path.join(__dirname, '..', '..', '.electron-cache', 'ace-crm-desktop')
+  );
+  try {
+    const diskCachePath = path.join(devCacheRoot, 'Cache');
+    const gpuCachePath = path.join(devCacheRoot, 'GPUCache');
+    fs.mkdirSync(diskCachePath, { recursive: true });
+    fs.mkdirSync(gpuCachePath, { recursive: true });
+    app.setPath('cache', diskCachePath);
+    app.commandLine.appendSwitch('disk-cache-dir', diskCachePath);
+    app.commandLine.appendSwitch('gpu-disk-cache-dir', gpuCachePath);
+  } catch (error) {
+    console.warn('[ElectronDevCacheWarning]', error.message);
+  }
+}
+
 const APP_ICON_PATH = path.join(
   __dirname,
   '..',

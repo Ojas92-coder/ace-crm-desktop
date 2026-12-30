@@ -2928,3 +2928,35 @@ html:not(.dark) .app-shell.is-client-portal .sidebar .btn-logout:hover {
     padding: 5px;
   }
 }
+.cp-chat-message.media-only,
+.cp-chat-message.is-mine.media-only,
+.cp-chat-message.is-theirs.media-only {
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: inherit;
+  box-shadow: none !important;
+}
+
+.cp-chat-message.media-only .cp-chat-message-author,
+.cp-chat-message.media-only .cp-chat-media-actions,
+.cp-chat-message.media-only time {
+  display: none !important;
+}
+
+.cp-chat-message.media-only .cp-chat-media-grid {
+  margin: 0;
+  gap: 6px;
+}
+
+.cp-chat-message.media-only .chat-video-compact-box,
+.cp-chat-message.media-only .chat-video-drive-preview-wrap {
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.cp-chat-message.media-only .cp-chat-media-item img {
+  background: transparent;
+}

@@ -558,7 +558,7 @@ export default function Suggestions({ collapsed }) {
                       Attach Image or Video <span style={{ color: 'var(--muted)', fontWeight: 500 }}>(Optional · Up to 2 GB)</span>
                     </div>
                     <div style={{ fontSize: 11.5, color: 'var(--muted)', marginTop: 2 }}>
-                      Auto-syncs to Google Drive + Primary DB + Backup DB
+                      Stored in Google Drive with CRM metadata and client mapping
                     </div>
                   </div>
                   <label

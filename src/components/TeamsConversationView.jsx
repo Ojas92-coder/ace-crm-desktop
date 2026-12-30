@@ -10,11 +10,42 @@ import {
   Trash2,
   X,
   FileText,
+  Film,
   AtSign,
   Users,
+  Download,
 } from 'lucide-react'
 import api, { resolveUrl } from '../utils/api'
-import { getUser } from '../utils/auth'
+import { getUser, getAuth } from '../utils/auth'
+import {
+  uploadFileToCrmDrive,
+  buildAuthenticatedDriveStreamUrl,
+  buildAuthenticatedDbStreamUrl,
+  downloadFileInChunks,
+} from '../utils/driveUpload'
+
+const isVideoAtt = (att) => {
+  const mime = String(att?.mimetype || att?.mimeType || '').toLowerCase()
+  const name = String(att?.originalName || att?.filename || att?.name || '').toLowerCase()
+  return mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|mkv|avi)$/i.test(name)
+}
+
+const isImageAtt = (att) => {
+  const mime = String(att?.mimetype || att?.mimeType || '').toLowerCase()
+  const name = String(att?.originalName || att?.filename || att?.name || '').toLowerCase()
+  return mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(name)
+}
+
+const resolveAttStreamUrl = (att) => {
+  const mediaUid = String(att?.dbMediaUid || '').trim()
+  if (mediaUid) return buildAuthenticatedDbStreamUrl(mediaUid, att.originalName || att.filename || att.name || 'file')
+  if (att?.driveId) {
+    const auth = getAuth()
+    const token = auth?.token || ''
+    return buildAuthenticatedDriveStreamUrl(att.driveId, att.originalName || att.filename || att.name || 'file', token)
+  }
+  return resolveUrl(att?.url || '')
+}
 
 const QUICK_EMOJIS = ['👍', '❤️', '🔥', '✅']
 
@@ -53,10 +84,13 @@ export default function TeamsConversationView({
   const [refreshing, setRefreshing] = useState(false)
   const [sending, setSending] = useState(false)
   const [uploading, setUploading] = useState(false)
+  const [uploadPct, setUploadPct] = useState(0)
+  const [uploadJobs, setUploadJobs] = useState([])
   const [inputText, setInputText] = useState('')
   const [attachments, setAttachments] = useState([])
   const [mentions, setMentions] = useState([])
   const [mentionQuery, setMentionQuery] = useState(null)
+  const [mentionActiveIdx, setMentionActiveIdx] = useState(0)
   const [replyTo, setReplyTo] = useState(null)
   const [showMembersModal, setShowMembersModal] = useState(false)
   const [groupTitleDraft, setGroupTitleDraft] = useState('')
@@ -100,7 +134,7 @@ export default function TeamsConversationView({
       const res = await api.authFetch(`/api/teams/conversations/${conversation._id}/messages`)
       if (res.ok) {
         const data = await res.json()
-        if (mounted) setMessages(data)
+        if (mounted) setMessages(Array.isArray(data) ? data : (Array.isArray(data?.messages) ? data.messages : []))
         window.dispatchEvent(new Event('ace-chat-unread-updated'))
       }
     } catch (err) {
@@ -123,8 +157,10 @@ export default function TeamsConversationView({
     const match = val.match(/(?:^|\s)@([A-Za-z0-9_.\-]*)$/)
     if (match) {
       setMentionQuery(match[1].toLowerCase())
+      setMentionActiveIdx(0)
     } else {
       setMentionQuery(null)
+      setMentionActiveIdx(0)
     }
   }
 
@@ -146,23 +182,57 @@ export default function TeamsConversationView({
 
   async function handleFileSelect(e) {
     const files = Array.from(e.target.files || [])
+    e.target.value = ''
     if (files.length === 0) return
-    setUploading(true)
+    const supported = files.filter((file) => file.type.startsWith('image/') || file.type.startsWith('video/'))
+    const slots = Math.max(0, 10 - attachments.length)
+    setAttachments((prev) => [...prev, ...supported.slice(0, slots).map((file) => ({
+      file,
+      uploadId: globalThis.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`,
+      filename: file.name,
+      originalName: file.name,
+      mimetype: file.type,
+      size: file.size,
+    }))])
+    if (supported.length !== files.length) setGroupModalError('Only image and video files can be attached.')
+    else if (supported.length > slots) setGroupModalError('You can attach up to 10 media files per message.')
+  }
+
+  async function uploadTeamAttachment(job) {
+    setUploadJobs((prev) => prev.map((item) => item.uploadId === job.uploadId ? { ...item, status: 'uploading', pct: 0 } : item))
     try {
-      const form = new FormData()
-      files.forEach((f) => form.append('files', f))
-      const res = await api.authFetch('/api/uploads', { method: 'POST', body: form })
-      if (res.ok) {
-        const data = await res.json()
-        if (Array.isArray(data.files)) {
-          setAttachments((prev) => [...prev, ...data.files])
-        }
+      const up = await uploadFileToCrmDrive(job.file, { scope: 'team-group-chat' }, (progress) => {
+        const pct = typeof progress === 'number' ? progress : Number(progress?.pct || 0)
+        setUploadJobs((prev) => prev.map((item) => item.uploadId === job.uploadId ? { ...item, pct } : item))
+      })
+      const driveId = up?.driveId || up?.driveFileId || up?.fileId || null
+      const dbMediaUid = up?.dbMediaUid || null
+      const uploaded = {
+        uploadId: job.uploadId,
+        status: 'complete',
+        driveId,
+        mediaUid: up?.mediaUid || null,
+        url: up?.url || (driveId ? `/api/drive/stream/${driveId}` : ''),
+        dbMediaUid,
+        dbStreamUrl: up?.dbStreamUrl || null,
+        filename: up?.name || job.file.name,
+        originalName: job.file.name,
+        mimetype: job.file.type,
+        size: up?.size || job.file.size,
       }
-    } catch (err) {
-      console.error('File upload failed:', err)
-    } finally {
-      setUploading(false)
-      if (fileInputRef.current) fileInputRef.current.value = ''
+      if (!uploaded.driveId && !uploaded.url) throw new Error(`Drive upload did not return a file reference for ${job.file.name}`)
+      const response = await api.authFetch(`/api/teams/messages/${job.messageId}/attachments/${encodeURIComponent(job.uploadId)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ attachment: uploaded }),
+      })
+      if (!response.ok) throw new Error((await response.json().catch(() => ({}))).message || `Could not finish uploading ${job.file.name}`)
+      setUploadJobs((prev) => prev.filter((item) => item.uploadId !== job.uploadId))
+      void loadMessages(true, true)
+    } catch (error) {
+      await api.authFetch(`/api/teams/messages/${job.messageId}/attachments/${encodeURIComponent(job.uploadId)}`, {
+        method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status: 'failed' }),
+      }).catch(() => {})
+      setUploadJobs((prev) => prev.map((item) => item.uploadId === job.uploadId ? { ...item, status: 'failed', error: error.message || 'Upload failed' } : item))
+      void loadMessages(true, true)
     }
   }
 
@@ -175,11 +245,6 @@ export default function TeamsConversationView({
     const mentionsToSend = [...mentions]
     const replyId = replyTo?.id || replyTo?._id || null
 
-    setInputText('')
-    setAttachments([])
-    setMentions([])
-    setReplyTo(null)
-    setMentionQuery(null)
     setSending(true)
 
     try {
@@ -188,16 +253,37 @@ export default function TeamsConversationView({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           text: textToSend,
-          attachments: filesToSend,
+          attachments: filesToSend.map((item) => ({
+            uploadId: item.uploadId,
+            filename: item.file.name,
+            originalName: item.file.name,
+            mimetype: item.file.type,
+            size: item.file.size,
+            status: 'uploading',
+          })),
           mentions: mentionsToSend,
           replyToId: replyId,
         }),
       })
       if (res.ok) {
-        const newMsg = await res.json()
+        const responseData = await res.json()
+        const newMsg = responseData.message || responseData
         setMessages((prev) => [...prev, newMsg])
+        setInputText('')
+        setAttachments([])
+        setMentions([])
+        setReplyTo(null)
+        setMentionQuery(null)
+        if (filesToSend.length > 0) {
+          const jobs = filesToSend.map((item) => ({ file: item.file, uploadId: item.uploadId, messageId: newMsg.id || newMsg._id }))
+          setUploadJobs((prev) => [...prev, ...jobs.map((job) => ({ ...job, status: 'queued', pct: 0 }))])
+          for (const job of jobs) void uploadTeamAttachment(job)
+        }
         if (onRefresh) onRefresh(true)
         window.dispatchEvent(new Event('ace-chat-unread-updated'))
+      } else {
+        const result = await res.json().catch(() => ({}))
+        throw new Error(result.message || result.error || 'Unable to send this message')
       }
     } catch (err) {
       console.error('Error sending message:', err)
@@ -235,37 +321,56 @@ export default function TeamsConversationView({
     }
   }
 
-  const isDirect = conversation.teamsChatType === 'direct' || conversation.teams_chat_type === 'direct'
-  const isGroup = conversation.isGroup || (Array.isArray(conversation.members) && conversation.members.length > 0 && !isDirect)
+  const isDirect =
+    conversation.teamsChatType === 'direct' ||
+    conversation.teams_chat_type === 'direct' ||
+    conversation.type === 'direct'
+  const isGroup =
+    !isDirect &&
+    Boolean(
+      conversation.isGroup ||
+      conversation.teamsChatType === 'group' ||
+      conversation.teams_chat_type === 'group'
+    )
 
   const mentionPool = (() => {
     const byId = new Map()
-    const groupMembers = Array.isArray(conversation?.memberDetails) ? conversation.memberDetails : []
-    if (isGroup || groupMembers.length > 0) {
+    if (isGroup) {
       // Group chat: ONLY members added to this group can be @mentioned
-      for (const m of groupMembers) {
-        const id = Number(m?.id || m?._id)
-        if (!id || id === Number(currentUser?.id)) continue
-        byId.set(id, {
-          ...m,
-          id,
-          fullName: m.fullName || m.name || m.username,
-          department: String(m.role || '').toLowerCase() === 'client' ? 'Client' : m.department || 'Team',
-        })
+      const groupMembers = Array.isArray(conversation?.memberDetails) ? conversation.memberDetails : []
+      if (groupMembers.length > 0) {
+        for (const m of groupMembers) {
+          const id = Number(m?.id || m?._id)
+          if (!id || id === Number(currentUser?.id)) continue
+          byId.set(id, {
+            ...m,
+            id,
+            fullName: m.fullName || m.name || m.username,
+            department: String(m.role || '').toLowerCase() === 'client' ? 'Client' : m.department || 'Team',
+          })
+        }
+      } else if (Array.isArray(conversation?.members)) {
+        const memberIds = new Set(conversation.members.map((id) => Number(id)).filter(Boolean))
+        for (const e of employees) {
+          const id = Number(e?.id || e?._id)
+          if (!id || id === Number(currentUser?.id) || !memberIds.has(id) || byId.has(id)) continue
+          byId.set(id, e)
+        }
       }
       return Array.from(byId.values())
     }
-    if (isDirect) {
-      const peerId = Number(employeeMeta?.id || employeeMeta?._id || 0)
-      if (peerId && peerId !== Number(currentUser?.id)) {
-        return [employeeMeta]
-      }
-      return []
-    }
+
+    // Personal (direct) chat or Channel: any employee can be @mentioned
     for (const e of employees) {
       const id = Number(e?.id || e?._id)
       if (!id || id === Number(currentUser?.id) || byId.has(id)) continue
       byId.set(id, e)
+    }
+    if (isDirect && employeeMeta) {
+      const peerId = Number(employeeMeta?.id || employeeMeta?._id || 0)
+      if (peerId && peerId !== Number(currentUser?.id) && !byId.has(peerId)) {
+        byId.set(peerId, employeeMeta)
+      }
     }
     return Array.from(byId.values())
   })()
@@ -278,17 +383,36 @@ export default function TeamsConversationView({
               .toLowerCase()
               .includes(mentionQuery)
           )
-          .slice(0, 8)
+          .slice(0, 20)
       : []
 
   function handleKeyDown(e) {
+    if (mentionCandidates.length > 0 && mentionQuery !== null) {
+      if (e.key === 'ArrowDown') {
+        e.preventDefault()
+        setMentionActiveIdx((idx) => (idx + 1) % mentionCandidates.length)
+        return
+      }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault()
+        setMentionActiveIdx((idx) => (idx - 1 + mentionCandidates.length) % mentionCandidates.length)
+        return
+      }
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        setMentionQuery(null)
+        return
+      }
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault()
+        const picked = mentionCandidates[mentionActiveIdx] || mentionCandidates[0]
+        if (picked) insertMention(picked)
+        return
+      }
+    }
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
-      if (mentionCandidates.length > 0 && mentionQuery !== null) {
-        insertMention(mentionCandidates[0])
-      } else {
-        handleSend()
-      }
+      handleSend()
     }
   }
   const groupCreatorId = Number(conversation.createdBy || conversation.created_by || 0)
@@ -511,7 +635,7 @@ export default function TeamsConversationView({
                     )}
                   </div>
 
-                  <div className="msg-bubble">
+                  <div className={`msg-bubble${Array.isArray(m.attachments) && m.attachments.length > 0 && (!m.text || /attachment/i.test(m.text)) ? ' media-only' : ''}`}>
                     {!isMe && (
                       <div className="msg-from" style={{ display: 'flex', alignItems: 'center' }}>
                         <span>{senderName}</span>
@@ -534,42 +658,118 @@ export default function TeamsConversationView({
                       </div>
                     )}
 
-                    <div className="msg-text">{renderMessageText(m.text, isMe)}</div>
+                    {!(Array.isArray(m.attachments) && m.attachments.length > 0 && (!m.text || /attachment/i.test(m.text))) && (
+                      <div className="msg-text">{renderMessageText(m.text, isMe)}</div>
+                    )}
 
                     {Array.isArray(m.attachments) && m.attachments.length > 0 && (
-                      <div style={{ display: 'grid', gap: 6, marginTop: 8 }}>
+                      <div style={{ display: 'grid', gap: 8, marginTop: 8 }}>
                         {m.attachments.map((att, idx) => {
-                          const fileUrl = resolveUrl(att.url || '')
-                          const isImage = String(att.mimetype || '').startsWith('image/')
-                          return isImage ? (
-                            <a key={idx} href={fileUrl} target="_blank" rel="noopener noreferrer">
-                              <img
-                                src={fileUrl}
-                                alt={att.originalName || att.filename}
-                                style={{ maxWidth: 240, maxHeight: 160, borderRadius: 8, objectFit: 'cover' }}
-                              />
-                            </a>
-                          ) : (
-                            <a
+                          const fileUrl = resolveAttStreamUrl(att)
+                          const fileName = att.originalName || att.filename || att.name || 'attachment'
+                          const isVid = isVideoAtt(att)
+                          const isImg = !isVid && isImageAtt(att)
+                          if (att.status === 'uploading' || att.status === 'failed') {
+                            return <div key={idx} style={{ fontSize: 11, opacity: 0.8 }}>
+                              {fileName} · {att.status === 'uploading' ? 'Uploading…' : 'Upload failed'}
+                            </div>
+                          }
+                          if (!fileUrl) return null
+                          return (
+                            <div
                               key={idx}
-                              href={fileUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
                               style={{
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 6,
-                                padding: '6px 10px',
-                                borderRadius: 6,
-                                background: isMe ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.05)',
-                                color: isMe ? '#fff' : 'inherit',
-                                fontSize: 12,
-                                textDecoration: 'none',
+                                display: 'flex',
+                                flexDirection: 'column',
+                                gap: 4,
+                                maxWidth: 280,
                               }}
                             >
-                              <FileText size={14} />
-                              <span>{att.originalName || att.filename}</span>
-                            </a>
+                              {isVid ? (
+                                <video
+                                  controls
+                                  preload="metadata"
+                                  playsInline
+                                  src={fileUrl}
+                                  style={{
+                                    width: '100%',
+                                    maxWidth: 280,
+                                    maxHeight: 200,
+                                    borderRadius: 8,
+                                    background: '#000',
+                                  }}
+                                />
+                              ) : isImg ? (
+                                <a href={fileUrl} target="_blank" rel="noopener noreferrer">
+                                  <img
+                                    src={fileUrl}
+                                    alt={fileName}
+                                    style={{ maxWidth: 260, maxHeight: 180, borderRadius: 8, objectFit: 'cover', display: 'block' }}
+                                  />
+                                </a>
+                              ) : (
+                                <a
+                                  href={fileUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    padding: '6px 10px',
+                                    borderRadius: 6,
+                                    background: isMe ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.05)',
+                                    color: isMe ? '#fff' : 'inherit',
+                                    fontSize: 12,
+                                    textDecoration: 'none',
+                                  }}
+                                >
+                                  <FileText size={14} />
+                                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{fileName}</span>
+                                </a>
+                              )}
+                              {(!isVid && !isImg) && <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                                <span
+                                  style={{
+                                    fontSize: 11,
+                                    opacity: 0.8,
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                  title={fileName}
+                                >
+                                  {fileName}
+                                </span>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    downloadFileInChunks({
+                                      driveId: att.driveId,
+                                      url: fileUrl,
+                                      fileName,
+                                    })
+                                  }
+                                  title={`Download ${fileName}`}
+                                  style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
+                                    padding: '2px 7px',
+                                    borderRadius: 5,
+                                    border: 'none',
+                                    cursor: 'pointer',
+                                    fontSize: 11,
+                                    fontWeight: 500,
+                                    background: isMe ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.08)',
+                                    color: isMe ? '#fff' : 'inherit',
+                                  }}
+                                >
+                                  <Download size={12} />
+                                  <span>Download</span>
+                                </button>
+                              </div>}
+                            </div>
                           )
                         })}
                       </div>
@@ -620,20 +820,36 @@ export default function TeamsConversationView({
             bottom: 68,
             left: 16,
             right: 16,
-            maxWidth: 320,
+            maxWidth: 340,
+            maxHeight: 260,
+            overflowY: 'auto',
             background: 'var(--card, #fff)',
             border: '1px solid var(--border)',
             borderRadius: 10,
-            boxShadow: '0 10px 24px rgba(0,0,0,0.14)',
+            boxShadow: '0 10px 24px rgba(0,0,0,0.18)',
             zIndex: 20,
-            overflow: 'hidden',
           }}
         >
-          {mentionCandidates.map((emp) => (
+          <div
+            style={{
+              padding: '6px 12px',
+              fontSize: 11,
+              fontWeight: 600,
+              color: 'var(--muted)',
+              borderBottom: '1px solid var(--border)',
+              background: 'var(--card-2, rgba(0,0,0,0.03))',
+              position: 'sticky',
+              top: 0,
+            }}
+          >
+            {isGroup ? `Group Members Only (${mentionPool.length})` : `All Employees (${mentionPool.length})`}
+          </div>
+          {mentionCandidates.map((emp, idx) => (
             <button
               key={emp.id || emp._id}
               type="button"
               onClick={() => insertMention(emp)}
+              onMouseEnter={() => setMentionActiveIdx(idx)}
               style={{
                 width: '100%',
                 display: 'flex',
@@ -642,7 +858,7 @@ export default function TeamsConversationView({
                 padding: '8px 12px',
                 border: 'none',
                 borderBottom: '1px solid var(--border)',
-                background: 'transparent',
+                background: idx === mentionActiveIdx ? 'rgba(99, 102, 241, 0.12)' : 'transparent',
                 color: 'var(--text)',
                 textAlign: 'left',
                 cursor: 'pointer',
@@ -650,8 +866,10 @@ export default function TeamsConversationView({
               }}
             >
               <AtSign size={13} color="#6366f1" />
-              <span style={{ fontWeight: 600 }}>{emp.fullName || emp.username}</span>
-              <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 'auto' }}>{emp.department}</span>
+              <span style={{ fontWeight: 600 }}>{emp.fullName || emp.name || emp.username}</span>
+              <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 'auto' }}>
+                {emp.department || emp.role || 'Team'}
+              </span>
             </button>
           ))}
         </div>
@@ -686,8 +904,8 @@ export default function TeamsConversationView({
                     fontSize: 12,
                   }}
                 >
-                  <FileText size={12} />
-                  <span>{att.originalName || att.filename}</span>
+                  {att.file?.type?.startsWith('video/') ? <Film size={12} /> : <FileText size={12} />}
+                  <span>{att.file?.name || att.originalName || att.filename}</span>
                   <button
                     type="button"
                     onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== idx))}
@@ -711,11 +929,21 @@ export default function TeamsConversationView({
           style={{ display: 'none' }}
           onChange={handleFileSelect}
         />
+        {uploadJobs.length > 0 && (
+          <div className="msg-input-upload-progress" role="status">
+            {uploadJobs.map((job) => <div key={job.uploadId}>
+              <span>{job.status === 'failed' ? `Could not send: ${job.file.name}` : `Uploading ${job.file.name}`}</span>
+              {job.status === 'failed'
+                ? <button type="button" onClick={() => void uploadTeamAttachment(job)}>Retry</button>
+                : <strong>{job.status === 'queued' ? 'Queued' : `${job.pct}%`}</strong>}
+            </div>)}
+          </div>
+        )}
         <button
           type="button"
           className="btn-conv-tool"
           onClick={() => fileInputRef.current?.click()}
-          disabled={uploading}
+          disabled={sending || attachments.length >= 10}
           title="Attach files"
         >
           <Paperclip size={15} />
@@ -730,12 +958,12 @@ export default function TeamsConversationView({
         />
         <button
           type="submit"
-          disabled={(!inputText.trim() && attachments.length === 0) || sending || uploading}
+          disabled={(!inputText.trim() && attachments.length === 0) || sending}
           className="btn-msg-send"
           style={{ background: 'var(--teams-purple)' }}
         >
           <Send size={15} strokeWidth={2.4} />
-          <span>{uploading ? 'Uploading...' : 'Send'}</span>
+          <span>{sending ? 'Sending...' : 'Send'}</span>
         </button>
       </form>
 

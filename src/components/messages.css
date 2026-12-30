@@ -1418,3 +1418,22 @@
   opacity: 0.5;
   cursor: not-allowed;
 }
+.msg-row .msg-bubble.media-only,
+.dark .msg-row .msg-bubble.media-only {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
+  box-shadow: none;
+}
+
+.msg-bubble.media-only .msg-from,
+.msg-bubble.media-only .msg-text,
+.msg-bubble.media-only .msg-time {
+  display: none;
+}
+
+.msg-bubble.media-only > div[style*="margin-top"] {
+  margin-top: 0 !important;
+}
