@@ -14,15 +14,6 @@ const CORE_DEPT_PILLS = [
   { key: 'website', label: 'Website', match: /web|it[\s_&-]*tech/i, tone: 'tone-green' },
 ]
 
-const VIEW_ROLES = [
-  { id: 'all', label: 'All stages', stage: 'all' },
-  { id: 'anuj', label: 'Anuj · Video mgr', stage: 'step_1_dept_manager' },
-  { id: 'shivam', label: 'Shivam · Graphics mgr', stage: 'step_1_dept_manager' },
-  { id: 'deepanshi', label: 'Deepanshi · SM assistant', stage: 'step_2_sm_assistant' },
-  { id: 'pritam', label: 'Pritam', stage: 'step_3_final_check' },
-  { id: 'twinkle', label: 'Twinkle', stage: 'all' },
-]
-
 function extractDriveId(rawUrl = '') {
   const s = String(rawUrl || '')
   const m1 = s.match(/\/file\/d\/([a-zA-Z0-9_-]+)/)
@@ -78,7 +69,7 @@ function getStageMeta(stage) {
     return { idx: 0, label: 'Step 1 · Manager review', badgeCls: 'st-1' }
   }
   if (stage === 'step_2_sm_assistant') {
-    return { idx: 1, label: 'Step 2 · SM assistant review', badgeCls: 'st-2' }
+    return { idx: 1, label: 'Step 2 · Level 2 Check', badgeCls: 'st-2' }
   }
   if (stage === 'step_3_final_check') {
     return { idx: 2, label: 'Step 3 · Final check', badgeCls: 'st-3' }
@@ -195,11 +186,70 @@ export default function Approvals({ collapsed }) {
 
   const resolvedUserDept = String(userMap[currentUser?.id]?.department || currentUser?.department || '').trim()
 
+  const dynamicViewRoles = useMemo(() => {
+    const roles = [{ id: 'all', label: 'All stages', stage: 'all', userId: null, department: null }]
+    const seenUserIds = new Set()
+    const stageMeta = [
+      { key: 'step_1_dept_manager', tag: 'Dept mgr' },
+      { key: 'step_2_sm_assistant', tag: 'Level 2 Check' },
+      { key: 'step_3_final_check', tag: 'Final check' },
+      { key: 'client_approval', tag: 'Client lead' },
+    ]
+
+    for (const r of approvalRoutes) {
+      for (const st of stageMeta) {
+        const ids = r?.stages?.[st.key] || (st.key === 'step_1_dept_manager' ? r?.approverHeadIds : null) || []
+        for (const rawId of ids) {
+          const uid = Number(rawId)
+          const u = userMap[uid]
+          if (!uid || !u?.name || seenUserIds.has(uid)) continue
+          seenUserIds.add(uid)
+          const deptShort = u.department ? `${u.department}` : st.tag
+          roles.push({
+            id: `user_${uid}`,
+            label: `${u.name} · ${deptShort}`,
+            stage: st.key,
+            userId: uid,
+            department: u.department || r.departmentName || null,
+          })
+        }
+      }
+    }
+
+    // Also include active Department Heads from userMap if not already listed
+    Object.values(userMap).forEach((u) => {
+      const uid = Number(u?.id)
+      const r = String(u?.role || '').toLowerCase()
+      if (!uid || !u?.name || seenUserIds.has(uid)) return
+      if (['department_head', 'dept_manager'].includes(r)) {
+        seenUserIds.add(uid)
+        roles.push({
+          id: `user_${uid}`,
+          label: `${u.name}${u.department ? ` · ${u.department}` : ' · Dept Head'}`,
+          stage: 'step_1_dept_manager',
+          userId: uid,
+          department: u.department || null,
+        })
+      }
+    })
+
+    return roles
+  }, [approvalRoutes, userMap])
+
+  const superAdminNames = useMemo(() => {
+    const names = Object.values(userMap)
+      .filter((u) => ['superadmin', 'founder'].includes(String(u?.role || '').toLowerCase()))
+      .map((u) => u.name)
+      .filter(Boolean)
+    return names.length > 0 ? names.join(', ') : 'Super Admin'
+  }, [userMap])
+
   const deptScopedApprovals = useMemo(() => {
     const userDeptKey =
       resolvedUserDept && !/management|operations|super\s*admin|admin/i.test(resolvedUserDept)
         ? normalizeDeptKey(resolvedUserDept)
         : ''
+    const activeViewRole = dynamicViewRoles.find((r) => r.id === viewAs)
 
     return approvals.filter((a) => {
       if (deptFilter !== 'all') {
@@ -211,15 +261,14 @@ export default function Approvals({ collapsed }) {
           if (itemDeptKey !== userDeptKey) return false
         }
       }
-      if (viewAs === 'anuj' && !String(a.department_name || '').toLowerCase().includes('video')) {
-        return false
-      }
-      if (viewAs === 'shivam' && !String(a.department_name || '').toLowerCase().includes('graphic')) {
-        return false
+      if (activeViewRole?.userId && activeViewRole.stage === 'step_1_dept_manager' && activeViewRole.department) {
+        const itemDept = String(a.department_name || '').trim().toLowerCase()
+        const roleDept = String(activeViewRole.department || '').trim().toLowerCase()
+        if (itemDept && roleDept && itemDept !== roleDept) return false
       }
       return true
     })
-  }, [approvals, deptFilter, hideOtherDepts, viewAs, resolvedUserDept])
+  }, [approvals, deptFilter, hideOtherDepts, viewAs, resolvedUserDept, dynamicViewRoles])
 
   const counts = useMemo(() => {
     const map = {
@@ -447,7 +496,7 @@ export default function Approvals({ collapsed }) {
       {/* Viewing as row */}
       <div className="ca-viewing-row">
         <span className="ca-viewing-label">Viewing as</span>
-        {VIEW_ROLES.map((r) => (
+        {dynamicViewRoles.map((r) => (
           <button
             key={r.id}
             type="button"
@@ -472,7 +521,7 @@ export default function Approvals({ collapsed }) {
           >
             <div className="ca-step-eyebrow">STEP 1</div>
             <div className="ca-step-title">Department manager</div>
-            <div className="ca-step-desc">{getStageSummaryDesc('step_1_dept_manager', 'Anuj (Video) · Shivam (Graphics)')}</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_1_dept_manager', 'Not assigned')}</div>
             <div className="ca-step-count">{counts.step_1_dept_manager}</div>
           </button>
 
@@ -482,8 +531,8 @@ export default function Approvals({ collapsed }) {
             onClick={() => setStageFilter('step_2_sm_assistant')}
           >
             <div className="ca-step-eyebrow">STEP 2</div>
-            <div className="ca-step-title">Social media assistant</div>
-            <div className="ca-step-desc">{getStageSummaryDesc('step_2_sm_assistant', 'Deepanshi')}</div>
+            <div className="ca-step-title">Level 2 Check</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_2_sm_assistant', 'Not assigned')}</div>
             <div className="ca-step-count">{counts.step_2_sm_assistant}</div>
           </button>
 
@@ -494,7 +543,7 @@ export default function Approvals({ collapsed }) {
           >
             <div className="ca-step-eyebrow">STEP 3</div>
             <div className="ca-step-title">Final check</div>
-            <div className="ca-step-desc">{getStageSummaryDesc('step_3_final_check', 'Pritam sends · Twinkle can reject')}</div>
+            <div className="ca-step-desc">{getStageSummaryDesc('step_3_final_check', 'Not assigned')}</div>
             <div className="ca-step-count">{counts.step_3_final_check}</div>
           </button>
 
@@ -544,7 +593,7 @@ export default function Approvals({ collapsed }) {
         {[
           { key: 'all', label: `All (${activeTotal})` },
           { key: 'step_1_dept_manager', label: `Manager review · ${counts.step_1_dept_manager}` },
-          { key: 'step_2_sm_assistant', label: `SM assistant review · ${counts.step_2_sm_assistant}` },
+          { key: 'step_2_sm_assistant', label: `Level 2 Check · ${counts.step_2_sm_assistant}` },
           { key: 'step_3_final_check', label: `Final check · ${counts.step_3_final_check}` },
           { key: 'client_approval', label: `With client · ${counts.client_approval}` },
           { key: 'returned', label: `Returned · ${counts.returned}` },
@@ -659,7 +708,7 @@ export default function Approvals({ collapsed }) {
                     <div className="ca-progress-grid">
                       {[
                         { key: 'step_1_dept_manager', label: 'Manager' },
-                        { key: 'step_2_sm_assistant', label: 'SM assistant' },
+                        { key: 'step_2_sm_assistant', label: 'Level 2 Check' },
                         { key: 'step_3_final_check', label: 'Final check' },
                         { key: 'client_approval', label: 'Client' },
                       ].map((stageObj, idx) => {
@@ -886,7 +935,7 @@ export default function Approvals({ collapsed }) {
               <strong>Department manager ({getStageSummaryDesc('step_1_dept_manager', 'Not assigned')})</strong> — approve or request changes for their own team's work
             </p>
             <p>
-              <strong>Social media assistant ({getStageSummaryDesc('step_2_sm_assistant', 'Not assigned')})</strong> — second review for brand fit, captions and calendar; approve or request changes
+              <strong>Level 2 Check ({getStageSummaryDesc('step_2_sm_assistant', 'Not assigned')})</strong> — second-level quality, brand &amp; deliverable review; approve or request changes
             </p>
             <p>
               <strong>Final check ({getStageSummaryDesc('step_3_final_check', 'Not assigned')})</strong> — final check; sends approved creatives to the client
@@ -899,7 +948,7 @@ export default function Approvals({ collapsed }) {
           <div className="ca-reminders-card">
             <h3>Reminders</h3>
             <p>
-              Any stage pending for 2 hours → WhatsApp reminder to the reviewer. With the client for 24 hours → reminder to the client and Pritam. 3 rejections on one creative → Palash is notified.
+              Any stage pending for 2 hours → WhatsApp reminder to the reviewer. With the client for 24 hours → reminder to the client and {getStageSummaryDesc('step_3_final_check', 'Final check lead')}. 3 rejections on one creative → {superAdminNames} is notified.
             </p>
           </div>
         </aside>

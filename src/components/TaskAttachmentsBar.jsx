@@ -69,6 +69,7 @@ export function getAttachmentUrls(att) {
     name
   )
   const isVideo =
+    att?.type !== 'external_link' &&
     !isImage &&
     !isPdf &&
     !isAudio &&

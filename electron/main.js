@@ -47,6 +47,7 @@ function showMainWindow() {
   if (!mainWindow.isVisible()) mainWindow.show();
   if (mainWindow.isMinimized()) mainWindow.restore();
   mainWindow.focus();
+  if (!mainWindow.isDestroyed()) mainWindow.webContents.focus();
 }
 
 function createMainWindow() {
@@ -90,7 +91,28 @@ function createMainWindow() {
       mainWindow.hide();
     }
   });
+
+  mainWindow.on('focus', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.focus();
+    }
+  });
+
+  mainWindow.on('show', () => {
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.focus();
+      mainWindow.webContents.focus();
+    }
+  });
 }
+
+ipcMain.on('ace:focus-webcontents', () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.focus();
+    mainWindow.webContents.focus();
+  }
+});
 
 ipcMain.on('ace:get-version', (event) => {
   event.returnValue = app.getVersion();

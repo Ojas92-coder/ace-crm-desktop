@@ -160,7 +160,7 @@ export const ACE_OS_SECTIONS = [
         label: 'Employee & clients',
         icon: 'userplus',
         featureKey: 'users',
-        roles: ['superadmin', 'founder', 'admin', 'hr', 'tech_head'],
+        roles: ['superadmin', 'founder', 'admin', 'hr', 'tech_head', 'department_head', 'dept_manager'],
         implemented: true,
       },
       {

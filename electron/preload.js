@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('aceDesktop', {
   appVersion,
   deviceFingerprint,
   deviceLabel: `${os.hostname()} (${os.platform()})`,
+  refocusWindow: () => ipcRenderer.send('ace:focus-webcontents'),
   notify: (title, body, route = '', id = null) => ipcRenderer.send('ace:notify', { title, body, route, id }),
   onNotificationClick: (callback) => {
     const listener = (_event, data) => callback && callback(data);

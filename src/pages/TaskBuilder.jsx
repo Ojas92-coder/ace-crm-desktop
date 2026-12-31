@@ -7,6 +7,20 @@ import './task-builder.css'
 
 const DEFAULT_DEPARTMENTS = ['Ad run', 'Video', 'Graphics', 'Social media', 'Website']
 
+function getTodayLocalDate() {
+  const now = new Date()
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`
+}
+
+function formatAssignedDateTime(raw) {
+  if (!raw) return ''
+  const dt = new Date(raw)
+  if (Number.isNaN(dt.getTime())) return ''
+  const datePart = dt.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+  const timePart = dt.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: true })
+  return `${datePart} · ${timePart}`
+}
+
 export default function TaskBuilder({ collapsed }) {
   const [mode, setMode] = useState('ai') // 'ai' | 'manual'
   const [clients, setClients] = useState([])
@@ -39,7 +53,7 @@ export default function TaskBuilder({ collapsed }) {
   const [manualFormat, setManualFormat] = useState('Carousel')
   const [manualPlatform, setManualPlatform] = useState('Instagram')
   const [manualAssigneeId, setManualAssigneeId] = useState('')
-  const [manualDueDate, setManualDueDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [manualDueDate, setManualDueDate] = useState(() => getTodayLocalDate())
   const [manualScheduledSlot, setManualScheduledSlot] = useState('')
   const [manualPriority, setManualPriority] = useState('P1')
   const [manualApproval, setManualApproval] = useState('Manager')
@@ -49,6 +63,7 @@ export default function TaskBuilder({ collapsed }) {
   const manualUploadPromisesRef = useRef({})
   const manualUploadControllersRef = useRef({})
   const manualUploadProgressRef = useRef({})
+  const manualUploadErrorsRef = useRef({})
   const manualDraftGenerationRef = useRef(0)
   const [submittingManual, setSubmittingManual] = useState(false)
 
@@ -88,7 +103,14 @@ export default function TaskBuilder({ collapsed }) {
         if (uRes.ok) {
           const uData = await uRes.json()
           const list = Array.isArray(uData) ? uData : uData.users || []
-          setUsers(list.filter((u) => u.is_active !== 0))
+          setUsers(
+            list.filter(
+              (u) =>
+                u.is_active !== 0 &&
+                String(u.role || '').toLowerCase() !== 'client' &&
+                String(u.user_type || '').toLowerCase() !== 'client'
+            )
+          )
         }
         if (wRes && wRes.ok) {
           const wData = await wRes.json()
@@ -104,6 +126,11 @@ export default function TaskBuilder({ collapsed }) {
           const dData = await dRes.json()
           if (Array.isArray(dData.departmentLoad) && dData.departmentLoad.length > 0) {
             setDepartments(dData.departmentLoad)
+            setManualDept((cur) =>
+              dData.departmentLoad.some((d) => String(d.name || '').toLowerCase() === String(cur || '').toLowerCase())
+                ? cur
+                : dData.departmentLoad[0].name
+            )
           }
         }
       } catch {
@@ -115,6 +142,10 @@ export default function TaskBuilder({ collapsed }) {
   }, [])
 
   const deptNames = departments.length ? departments.map((d) => d.name) : DEFAULT_DEPARTMENTS
+  const manualDeptSpecialists = users.filter((u) => {
+    if (!manualDept) return true
+    return String(u.department || '').trim().toLowerCase() === String(manualDept).trim().toLowerCase()
+  })
   const selectedClientName = clients.find((c) => String(c.id) === String(clientId))?.name || ''
 
   function resolveDepartmentId(deptName) {
@@ -241,12 +272,13 @@ export default function TaskBuilder({ collapsed }) {
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || data.message || 'Failed to generate tasks')
 
+      const today = getTodayLocalDate()
       const generated = (data.tasks || []).map((t) => ({
         title: t.title || 'New task',
         department: t.department || deptNames[0],
         assigneeId: t.assigneeId ? String(t.assigneeId) : '',
         assigneeName: t.assigneeName || 'Unassigned',
-        dueDate: t.dueDate || new Date().toISOString().slice(0, 10),
+        dueDate: t.dueDate && String(t.dueDate).slice(0, 10) >= today ? String(t.dueDate).slice(0, 10) : today,
         approval: t.approval || 'Manager',
         priority: t.priority || 'P1',
         taskType: t.taskType || 'generic',
@@ -408,6 +440,7 @@ export default function TaskBuilder({ collapsed }) {
     })
     setSuggestedTasks([])
     setBrief('')
+    setAiUploads([])
 
     try {
       const uploadedFiles = await Promise.all(
@@ -425,8 +458,7 @@ export default function TaskBuilder({ collapsed }) {
       setDispatchQueue((prev) =>
         prev.map((q) => (q.id === queueId ? { ...q, status: 'done' } : q))
       )
-      setAiUploads((prev) => prev.filter((u) => !uploadIds.includes(u.id)))
-      loadTasksList()
+      await loadTasksList()
     } catch (err) {
       setDispatchQueue((prev) =>
         prev.map((q) =>
@@ -467,6 +499,7 @@ export default function TaskBuilder({ collapsed }) {
       )
         .then((uploaded) => {
           delete manualUploadControllersRef.current[uid]
+          delete manualUploadErrorsRef.current[uid]
           if (uploaded && controller.draftGeneration === manualDraftGenerationRef.current) {
             setManualAttachments((prev) => [...prev, uploaded])
           }
@@ -478,10 +511,15 @@ export default function TaskBuilder({ collapsed }) {
           const cancelled = controller.signal.aborted || err.name === 'AbortError'
           delete manualUploadControllersRef.current[uid]
           delete manualUploadPromisesRef.current[uid]
+          if (!cancelled) {
+            manualUploadErrorsRef.current[uid] = err.message || `Upload failed for ${file.name}`
+          }
           setManualUploadQueue((prev) => prev.map((x) =>
             x.id === uid ? { ...x, status: cancelled ? 'cancelled' : 'error', error: cancelled ? null : err.message } : x
           ))
-          if (!cancelled) setNotice({ type: 'error', text: err.message || `Upload failed for ${file.name}` })
+          if (!cancelled && controller.draftGeneration === manualDraftGenerationRef.current) {
+            setNotice({ type: 'error', text: err.message || `Upload failed for ${file.name}` })
+          }
           return null
         })
 
@@ -511,6 +549,10 @@ export default function TaskBuilder({ collapsed }) {
       setNotice({ type: 'error', text: 'Deliverable / Task title is required.' })
       return
     }
+    if (manualDueDate && manualDueDate < getTodayLocalDate()) {
+      setNotice({ type: 'error', text: 'Due date cannot be before today.' })
+      return
+    }
     setNotice(null)
 
     const pendingUploadEntries = Object.entries(manualUploadPromisesRef.current)
@@ -532,6 +574,7 @@ export default function TaskBuilder({ collapsed }) {
     const snapAttachments = [...manualAttachments]
 
     manualDraftGenerationRef.current += 1
+    const dispatchedUploadIds = new Set(pendingUploadEntries.map(([uploadId]) => uploadId))
     for (const [uploadId] of pendingUploadEntries) {
       delete manualUploadPromisesRef.current[uploadId]
     }
@@ -542,18 +585,20 @@ export default function TaskBuilder({ collapsed }) {
     setManualScheduledSlot('')
     setManualDriveUrl('')
     setManualAttachments([])
+    setManualUploadQueue((prev) => prev.filter((item) => !dispatchedUploadIds.has(item.id) && item.status === 'uploading'))
 
     if (pendingPromises.length > 0) {
       const queueId = `mq-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+      const uploadIdList = pendingUploadEntries.map(([uploadId]) => uploadId)
       setTbQueue((prev) => [
         {
           id: queueId,
           clientName: snapClientName,
           brief: snapTitle,
           status: 'waiting_upload',
-          uploadIds: pendingUploadEntries.map(([uploadId]) => uploadId),
+          uploadIds: uploadIdList,
           fileNames: manualUploadQueue
-            .filter((item) => pendingUploadEntries.some(([uploadId]) => uploadId === item.id))
+            .filter((item) => dispatchedUploadIds.has(item.id))
             .map((item) => `${item.name} (${formatFileSize(item.size)})`),
           uploadPct: Math.round(
             pendingUploadEntries.reduce((sum, [uploadId]) => sum + Number(manualUploadProgressRef.current[uploadId] || 0), 0) /
@@ -569,11 +614,20 @@ export default function TaskBuilder({ collapsed }) {
       try {
         const uploadResults = await Promise.all(pendingPromises)
         const uploadedList = uploadResults.filter(Boolean)
+        const firstUploadErr = uploadIdList.map((id) => manualUploadErrorsRef.current[id]).find(Boolean)
+        if (uploadedList.length === 0 && firstUploadErr) {
+          throw new Error(firstUploadErr)
+        }
         setTbQueue((prev) => prev.map((q) => q.id === queueId ? { ...q, status: 'creating', uploadPct: 100 } : q))
+        const normalizedLink = snapDriveUrl
+          ? (/^https?:\/\//i.test(snapDriveUrl) ? snapDriveUrl : `https://${snapDriveUrl}`)
+          : ''
         const attachmentsPayload = [
           ...snapAttachments,
           ...uploadedList,
-          ...(snapDriveUrl ? [{ url: snapDriveUrl, originalName: 'Google Drive Link', type: 'drive_link' }] : []),
+          ...(normalizedLink
+            ? [{ url: normalizedLink, originalName: 'Reference Link', type: 'external_link', mimetype: 'link/external' }]
+            : []),
         ]
         const metaSummary = [
           snapDesc,
@@ -609,12 +663,14 @@ export default function TaskBuilder({ collapsed }) {
                 status: 'done',
                 uploadPct: 100,
                 createdCount: 1,
-                warning: uploadedList.length < uploadResults.length ? 'Task dispatched; one or more uploads were cancelled or failed.' : null,
+                warning: uploadedList.length < uploadResults.length
+                  ? (firstUploadErr || 'Task dispatched; one or more uploads were cancelled or failed.')
+                  : null,
               }
             : q
           ))
         )
-        loadTasksList()
+        await loadTasksList()
       } catch (err) {
         setTbQueue((prev) =>
           prev.map((q) => (q.id === queueId ? { ...q, status: 'error', error: err.message } : q))
@@ -625,9 +681,14 @@ export default function TaskBuilder({ collapsed }) {
 
     setSubmittingManual(true)
     try {
+      const normalizedLink = snapDriveUrl
+        ? (/^https?:\/\//i.test(snapDriveUrl) ? snapDriveUrl : `https://${snapDriveUrl}`)
+        : ''
       const attachmentsPayload = [
         ...snapAttachments,
-        ...(snapDriveUrl ? [{ url: snapDriveUrl, originalName: 'Google Drive Link', type: 'drive_link' }] : []),
+        ...(normalizedLink
+          ? [{ url: normalizedLink, originalName: 'Reference Link', type: 'external_link', mimetype: 'link/external' }]
+          : []),
       ]
       const metaSummary = [
         snapDesc,
@@ -726,7 +787,7 @@ export default function TaskBuilder({ collapsed }) {
                   value={clientId}
                   onChange={(e) => setClientId(e.target.value)}
                 >
-                  <option value="">Internal / All Clients</option>
+                  <option value="">Internal</option>
                   {clients.map((c) => (
                     <option key={c.id} value={c.id}>
                       {c.name}
@@ -1215,27 +1276,21 @@ export default function TaskBuilder({ collapsed }) {
 
           <div className="tb-grid-2">
             <div className="tb-field">
-              <label>Assigned Specialist (Employees &amp; Dept Heads)</label>
-              <select
-                className="tb-select"
-                value={manualAssigneeId}
-                onChange={(e) => setManualAssigneeId(e.target.value)}
-              >
-                <option value="">Select employee or department head...</option>
-                {users.map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} {u.role ? `(${u.role})` : ''}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div className="tb-field">
               <label>Department</label>
               <select
                 className="tb-select"
                 value={manualDept}
-                onChange={(e) => setManualDept(e.target.value)}
+                onChange={(e) => {
+                  const nextDept = e.target.value
+                  setManualDept(nextDept)
+                  const currentEmp = users.find((u) => String(u.id) === String(manualAssigneeId))
+                  if (
+                    currentEmp &&
+                    String(currentEmp.department || '').trim().toLowerCase() !== String(nextDept).trim().toLowerCase()
+                  ) {
+                    setManualAssigneeId('')
+                  }
+                }}
               >
                 {deptNames.map((dn) => (
                   <option key={dn} value={dn}>
@@ -1244,32 +1299,50 @@ export default function TaskBuilder({ collapsed }) {
                 ))}
               </select>
             </div>
+
+            <div className="tb-field">
+              <label>Assigned Specialist (Employees &amp; Dept Heads)</label>
+              <select
+                className="tb-select"
+                value={manualAssigneeId}
+                onChange={(e) => setManualAssigneeId(e.target.value)}
+              >
+                <option value="">
+                  {manualDeptSpecialists.length > 0
+                    ? `Select from ${manualDept}...`
+                    : `No employee in ${manualDept}`}
+                </option>
+                {manualDeptSpecialists.map((u) => {
+                  const roleTag =
+                    u.role === 'department_head' || u.role === 'dept_manager'
+                      ? 'Dept Head'
+                      : u.role === 'user' || u.role === 'employee'
+                      ? 'Employee'
+                      : u.role || ''
+                  return (
+                    <option key={u.id} value={u.id}>
+                      {u.name || u.fullName}
+                      {u.department ? ` — ${u.department}` : ''}
+                      {roleTag ? ` (${roleTag})` : ''}
+                    </option>
+                  )
+                })}
+              </select>
+            </div>
           </div>
 
-          <div className="tb-grid-2">
+          <div className="tb-grid-2" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
             <div className="tb-field">
               <label>Due date</label>
               <input
                 type="date"
                 className="tb-input"
+                min={getTodayLocalDate()}
                 value={manualDueDate}
                 onChange={(e) => setManualDueDate(e.target.value)}
               />
             </div>
 
-            <div className="tb-field">
-              <label>Scheduled Slot</label>
-              <input
-                type="text"
-                className="tb-input"
-                placeholder="e.g. 02:30 PM"
-                value={manualScheduledSlot}
-                onChange={(e) => setManualScheduledSlot(e.target.value)}
-              />
-            </div>
-          </div>
-
-          <div className="tb-grid-2">
             <div className="tb-field">
               <label>Priority</label>
               <select
@@ -1336,7 +1409,7 @@ export default function TaskBuilder({ collapsed }) {
                             style={{ marginLeft: 8, border: 0, background: 'transparent', color: item.status === 'uploading' ? '#ef4444' : 'var(--muted)', cursor: 'pointer', fontWeight: 700 }}
                             title={item.status === 'uploading' ? 'Stop upload' : 'Remove upload'}
                           >
-                            {item.status === 'uploading' ? 'Stop' : 'Ã—'}
+                            {item.status === 'uploading' ? 'Stop' : '×'}
                           </button>
                         </span>
                       </div>
@@ -1357,27 +1430,20 @@ export default function TaskBuilder({ collapsed }) {
             </div>
 
             <div className="tb-field">
-              <label>Google Drive / Video Link (Fast Streaming)</label>
+              <label>Reference / Drive / Website Link (Optional)</label>
               <input
-                type="url"
+                type="text"
                 className="tb-input"
-                placeholder="https://drive.google.com/file/d/..."
+                placeholder="https://drive.google.com/... or any URL"
                 value={manualDriveUrl}
                 onChange={(e) => setManualDriveUrl(e.target.value)}
               />
             </div>
           </div>
 
-          {(manualAttachments.length > 0 || manualDriveUrl.trim()) && (
+          {manualAttachments.length > 0 && (
             <div style={{ display: 'grid', gap: 8 }}>
-              <TaskAttachmentsBar
-                attachments={[
-                  ...manualAttachments,
-                  ...(manualDriveUrl.trim()
-                    ? [{ url: manualDriveUrl.trim(), originalName: 'Google Drive Video', type: 'drive_link' }]
-                    : []),
-                ]}
-              />
+              <TaskAttachmentsBar attachments={manualAttachments} />
               {manualAttachments.length > 0 && (
                 <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                   {manualAttachments.map((f, idx) => (
@@ -1502,6 +1568,7 @@ export default function TaskBuilder({ collapsed }) {
                 <th>Client</th>
                 <th>Department</th>
                 <th>Assignee</th>
+                <th>Assigned By</th>
                 <th>Due</th>
                 <th>Priority</th>
                 <th>Status</th>
@@ -1510,7 +1577,7 @@ export default function TaskBuilder({ collapsed }) {
             <tbody>
               {filteredExistingTasks.length === 0 ? (
                 <tr>
-                  <td colSpan={7} style={{ textAlign: 'center', color: 'var(--muted)', padding: 22 }}>
+                  <td colSpan={8} style={{ textAlign: 'center', color: 'var(--muted)', padding: 22 }}>
                     No tasks found.
                   </td>
                 </tr>
@@ -1558,6 +1625,16 @@ export default function TaskBuilder({ collapsed }) {
                         </span>
                       </td>
                       <td>{t.assignee_name || 'Unassigned'}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <div style={{ fontWeight: 600, fontSize: 12.5, color: 'var(--text)' }}>
+                          {t.created_by_name || 'System'}
+                        </div>
+                        {formatAssignedDateTime(t.created_at) && (
+                          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>
+                            {formatAssignedDateTime(t.created_at)}
+                          </div>
+                        )}
+                      </td>
                       <td style={{ color: 'var(--muted)', whiteSpace: 'nowrap' }}>
                         {t.due_date ? new Date(t.due_date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '—'}
                       </td>

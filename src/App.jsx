@@ -1,4 +1,4 @@
-import React, { useContext, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { Routes, Route, Outlet } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
 import Clients from './pages/Clients'
@@ -51,6 +51,22 @@ export default function App(){
   const authCtx = useContext(AuthContext)
   const activeUser = authCtx?.user || auth.getUser()
   const isClientUser = String(activeUser?.role || '').toLowerCase() === 'client'
+
+  useEffect(() => {
+    function handleInputPointerDown(e) {
+      const target = e.target?.closest?.('input, textarea, select, [contenteditable="true"]')
+      if (!target) return
+      if (!document.hasFocus()) {
+        try { window.focus() } catch {}
+        try { window.aceDesktop?.refocusWindow?.() } catch {}
+        setTimeout(() => {
+          try { target.focus() } catch {}
+        }, 10)
+      }
+    }
+    window.addEventListener('mousedown', handleInputPointerDown, true)
+    return () => window.removeEventListener('mousedown', handleInputPointerDown, true)
+  }, [])
   return (
     <UploadQueueProvider>
     <div className="app-container">

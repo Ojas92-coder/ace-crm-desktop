@@ -4,11 +4,11 @@ import api from '../utils/api';
 import '../components/dashboard.css';
 
 const CORE_DEPARTMENTS = [
-  { key: 'ad_run', label: 'Ad run', match: /ad[\s_-]*run/i, bg: '#fff7ed', color: '#c2410c', border: '#fed7aa' },
+  { key: 'ad_run', label: 'Meta Ads', match: /meta[\s_-]*ad|ad[\s_-]*run|paid[\s_-]*media|\bads\b/i, bg: '#fff7ed', color: '#c2410c', border: '#fed7aa' },
   { key: 'video', label: 'Video', match: /video/i, bg: '#f5f3ff', color: '#6d28d9', border: '#ddd6fe' },
   { key: 'graphics', label: 'Graphics', match: /graphic/i, bg: '#fdf2f8', color: '#be185d', border: '#fbcfe8' },
   { key: 'social_media', label: 'Social media', match: /social/i, bg: '#eff6ff', color: '#1d4ed8', border: '#bfdbfe' },
-  { key: 'website', label: 'Website', match: /web|it[\s_&-]*tech/i, bg: '#ecfdf5', color: '#15803d', border: '#bbf7d0' },
+  { key: 'website', label: 'IT Department', match: /\bit\b|it[\s_&-]*tech|web/i, bg: '#ecfdf5', color: '#15803d', border: '#bbf7d0' },
 ];
 
 function mapCoreDepartments(rawList = []) {
@@ -16,7 +16,7 @@ function mapCoreDepartments(rawList = []) {
     const found = rawList.find(
       (d) => spec.match.test(String(d.name || '')) || spec.match.test(String(d.slug || ''))
     );
-    return found ? { ...found, displayName: spec.label, tone: spec } : null;
+    return found ? { ...found, displayName: found.name || spec.label, tone: spec } : null;
   }).filter(Boolean);
 }
 
@@ -33,8 +33,8 @@ const APPROVAL_STAGES = [
   {
     key: 'step_2_sm_assistant',
     stepLabel: 'STEP 2',
-    title: 'SM assistant',
-    desc: 'Brand fit, captions & calendar check',
+    title: 'Level 2 Check',
+    desc: 'Second-level quality & deliverable check',
     bg: 'rgba(37, 99, 235, 0.08)',
     border: 'rgba(37, 99, 235, 0.28)',
     accent: '#1d4ed8',
@@ -71,12 +71,13 @@ export default function BuildApprovalTeamPage({ collapsed, onBack }) {
   const [members, setMembers] = useState([]);
   const [routeMap, setRouteMap] = useState({});
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  async function load() {
-    setLoading(true);
+  async function load(silent = false) {
+    if (!silent) setLoading(true);
     setError('');
     try {
       const res = await api.authFetch('/api/integrations/approval-team');
@@ -87,7 +88,8 @@ export default function BuildApprovalTeamPage({ collapsed, onBack }) {
       const data = await res.json();
       const rawDepts = Array.isArray(data.departments) ? data.departments : [];
       setDepartments(mapCoreDepartments(rawDepts));
-      setMembers(Array.isArray(data.departmentHeads) ? data.departmentHeads : []);
+      const rawMembers = Array.isArray(data.departmentHeads) ? data.departmentHeads : [];
+      setMembers(rawMembers.filter((m) => String(m?.role || '').toLowerCase() !== 'client'));
       const map = {};
       (data.routes || []).forEach((r) => {
         const key = r.departmentId || r.departmentName;
@@ -104,16 +106,39 @@ export default function BuildApprovalTeamPage({ collapsed, onBack }) {
           client_approval: Array.isArray(s.client_approval) ? s.client_approval.map(Number) : [],
         };
       });
-      setRouteMap(map);
+      setRouteMap((prev) => (silent && Object.keys(prev).length > 0 ? { ...map, ...prev } : map));
     } catch (err) {
-      setError(err.message || 'Could not load approval team');
+      if (!silent) setError(err.message || 'Could not load approval team');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
+    }
+  }
+
+  async function handleManualRefresh() {
+    if (refreshing) return;
+    setRefreshing(true);
+    setMessage('');
+    try {
+      await Promise.all([
+        load(true),
+        new Promise((resolve) => setTimeout(resolve, 400)),
+      ]);
+      setMessage('Refreshed latest departments & team members.');
+      setTimeout(() => setMessage((cur) => (cur === 'Refreshed latest departments & team members.' ? '' : cur)), 2500);
+    } finally {
+      setRefreshing(false);
     }
   }
 
   useEffect(() => {
-    load();
+    load(false);
+    const onFocus = () => load(true);
+    window.addEventListener('focus', onFocus);
+    const timer = setInterval(() => load(true), 15000);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      clearInterval(timer);
+    };
   }, []);
 
   function addStageApprover(deptId, stageKey, userId) {
@@ -204,14 +229,20 @@ export default function BuildApprovalTeamPage({ collapsed, onBack }) {
             <span className="page-count-badge">SUPER ADMIN</span>
           </div>
           <p className="page-subtitle">
-            Configure the 4-stage approval pipeline (Manager → SM assistant → Final check → Client) for each department. Changes sync directly with Creative Approvals.
+            Configure the 4-stage approval pipeline (Manager → Level 2 Check → Final check → Client) for each department. Changes sync directly with Creative Approvals.
           </p>
         </div>
 
         <div className="page-header-actions">
-          <button type="button" className="btn-dash-action" onClick={load} disabled={loading}>
-            <RefreshCw size={14} className={loading ? 'spin-icon' : ''} />
-            <span>Refresh</span>
+          <button
+            type="button"
+            className="btn-dash-action"
+            onClick={handleManualRefresh}
+            disabled={refreshing || loading}
+            style={{ opacity: refreshing ? 0.85 : 1 }}
+          >
+            <RefreshCw size={14} className={refreshing || loading ? 'spin-icon' : ''} />
+            <span>{refreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
           <button type="button" className="btn-dash-primary" onClick={handleSave} disabled={saving || loading}>
             <CheckCircle2 size={15} />
@@ -259,7 +290,7 @@ export default function BuildApprovalTeamPage({ collapsed, onBack }) {
               <span className="kpi-number">4</span>
               <span className="kpi-sub-badge badge-purple">Multi-Gate</span>
             </div>
-            <span className="kpi-footer-note">Manager · SM assistant · Final · Client</span>
+            <span className="kpi-footer-note">Manager · Level 2 Check · Final · Client</span>
           </div>
         </div>
 
@@ -418,31 +449,95 @@ export default function BuildApprovalTeamPage({ collapsed, onBack }) {
                           )}
                         </div>
 
-                        <select
-                          value=""
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              addStageApprover(dept.id, stage.key, e.target.value);
+                        {(() => {
+                          const deptNameLower = String(dept.displayName || dept.name || '').trim().toLowerCase();
+                          const roleRank = (r) => {
+                            const rl = String(r || '').toLowerCase();
+                            if (rl === 'department_head' || rl === 'dept_manager') return 0;
+                            if (rl === 'superadmin' || rl === 'founder') return 1;
+                            if (rl === 'admin' || rl === 'operations') return 2;
+                            return 3;
+                          };
+                          const roleText = (r) => {
+                            const rl = String(r || '').toLowerCase();
+                            if (rl === 'department_head' || rl === 'dept_manager') return 'Dept Head';
+                            if (rl === 'superadmin' || rl === 'founder') return 'Super Admin';
+                            if (rl === 'admin') return 'Admin';
+                            if (rl === 'user' || rl === 'employee') return 'Employee';
+                            return rl || 'Team';
+                          };
+                          const formatOption = (u) =>
+                            `${u.name} — ${u.department || 'No Dept'} (${roleText(u.role)})`;
+
+                          const sortMembers = (arr) =>
+                            [...arr].sort(
+                              (a, b) =>
+                                roleRank(a.role) - roleRank(b.role) ||
+                                String(a.name || '').localeCompare(String(b.name || ''))
+                            );
+
+                          const isPrimaryForStage = (u) => {
+                            const uDept = String(u.department || '').trim().toLowerCase();
+                            const uRole = String(u.role || '').toLowerCase();
+                            if (stage.key === 'step_1_dept_manager') {
+                              return uDept === deptNameLower;
                             }
-                          }}
-                          style={{
-                            width: '100%',
-                            padding: '6px 9px',
-                            borderRadius: 8,
-                            border: '1px solid var(--border)',
-                            background: 'var(--card)',
-                            color: 'var(--text)',
-                            fontSize: 12,
-                            cursor: 'pointer',
-                          }}
-                        >
-                          <option value="">+ Add {stage.title} approver...</option>
-                          {availableUsers.map((u) => (
-                            <option key={u.id} value={u.id}>
-                              {u.name} {u.department ? `(${u.department})` : ''}
-                            </option>
-                          ))}
-                        </select>
+                            if (stage.key === 'step_2_sm_assistant') {
+                              return uDept.includes('social');
+                            }
+                            return ['superadmin', 'founder', 'admin', 'department_head', 'dept_manager', 'operations'].includes(uRole);
+                          };
+
+                          const primaryUsers = sortMembers(availableUsers.filter(isPrimaryForStage));
+                          const otherUsers = sortMembers(availableUsers.filter((u) => !isPrimaryForStage(u)));
+                          const primaryGroupLabel =
+                            stage.key === 'step_1_dept_manager'
+                              ? `${dept.displayName || dept.name} Team`
+                              : stage.key === 'step_2_sm_assistant'
+                              ? 'Social Media Team'
+                              : 'Leadership & Heads';
+
+                          return (
+                            <select
+                              value=""
+                              onChange={(e) => {
+                                if (e.target.value) {
+                                  addStageApprover(dept.id, stage.key, e.target.value);
+                                }
+                              }}
+                              style={{
+                                width: '100%',
+                                padding: '6px 9px',
+                                borderRadius: 8,
+                                border: '1px solid var(--border)',
+                                background: 'var(--card)',
+                                color: 'var(--text)',
+                                fontSize: 12,
+                                cursor: 'pointer',
+                              }}
+                            >
+                              <option value="">+ Add {stage.title} approver...</option>
+                              {primaryUsers.length > 0 && (
+                                <optgroup label={primaryGroupLabel}>
+                                  {primaryUsers.map((u) => (
+                                    <option key={u.id} value={u.id}>
+                                      {formatOption(u)}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              {otherUsers.length > 0 && (
+                                <optgroup label="Other Departments">
+                                  {otherUsers.map((u) => (
+                                    <option key={u.id} value={u.id}>
+                                      {formatOption(u)}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                            </select>
+                          );
+                        })()}
                       </div>
                     );
                   })}

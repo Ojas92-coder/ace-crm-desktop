@@ -459,7 +459,14 @@ export default function ClientsConnections({ collapsed }) {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                 <span style={{ color: 'var(--muted)' }}>Client Login</span>
-                <strong>{pendingLink.cred.name} ({pendingLink.cred.phone || pendingLink.cred.email})</strong>
+                <strong>
+                  {pendingLink.cred.name} (
+                  {pendingLink.cred.phone ||
+                    (pendingLink.cred.email && !pendingLink.cred.email.endsWith('@client.aceos.local')
+                      ? pendingLink.cred.email
+                      : 'Mobile login')}
+                  )
+                </strong>
               </div>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12 }}>
                 <span style={{ color: 'var(--muted)' }}>Target Brand</span>
@@ -538,7 +545,11 @@ export default function ClientsConnections({ collapsed }) {
               <div>
                 <h3 style={{ margin: 0, fontSize: 17, fontWeight: 750 }}>Delete Client Credential?</h3>
                 <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                  {pendingDelete.name} · {pendingDelete.phone || pendingDelete.email}
+                  {pendingDelete.name} ·{' '}
+                  {pendingDelete.phone ||
+                    (pendingDelete.email && !pendingDelete.email.endsWith('@client.aceos.local')
+                      ? pendingDelete.email
+                      : 'Mobile login')}
                 </span>
               </div>
             </div>

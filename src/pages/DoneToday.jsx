@@ -453,7 +453,9 @@ export default function DoneToday({ collapsed }) {
                           textTransform: 'uppercase',
                         }}
                       >
-                        {t.status || 'Done'}
+                        {t.board_column === 'done'
+                          ? (t.approved_by || t.approved_by_name ? 'Approved' : 'Completed')
+                          : (t.status || 'Done')}
                       </span>
                     </td>
                     <td style={{ padding: '13px 16px', fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>

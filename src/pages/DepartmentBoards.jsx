@@ -21,7 +21,7 @@ function getDeptTone(name = '') {
   if (n.includes('video')) return 'tone-purple';
   if (n.includes('graphic')) return 'tone-pink';
   if (n.includes('social')) return 'tone-blue';
-  if (n.includes('web') || n.includes('tech')) return 'tone-green';
+  if (n.includes('web') || n.includes('tech') || /\bit\b/.test(n)) return 'tone-green';
   return 'tone-gray';
 }
 
@@ -37,7 +37,7 @@ function getDeptManagerLabel(name = '') {
 
 function getInReviewProgress(stage) {
   if (stage === 'step_2_sm_assistant') {
-    return { done: 1, left: 2, label: '1/3 approved · 2 left (SM assistant)' };
+    return { done: 1, left: 2, label: '1/3 approved · 2 left (Level 2 Check)' };
   }
   if (stage === 'step_3_final_check') {
     return { done: 2, left: 1, label: '2/3 approved · 1 left (Final check)' };
@@ -327,20 +327,20 @@ export default function DepartmentBoards({ collapsed }) {
         </div>
       </header>
 
-      {/* Department Filter Pills (5 Core Departments) */}
+      {/* Department Filter Pills (Core Delivery Departments incl. Meta Ads & IT) */}
       <div className="dept-pills-bar">
         {[
-          { label: 'Ad run', match: /ad[\s_-]*run/i },
-          { label: 'Video', match: /video/i },
-          { label: 'Graphics', match: /graphic/i },
-          { label: 'Social media', match: /social/i },
-          { label: 'Website', match: /web|it[\s_&-]*tech/i },
+          { fallbackLabel: 'Meta Ads', match: /meta[\s_-]*ad|ad[\s_-]*run|paid[\s_-]*media|\bads\b/i },
+          { fallbackLabel: 'Video', match: /video/i },
+          { fallbackLabel: 'Graphics', match: /graphic/i },
+          { fallbackLabel: 'Social media', match: /social/i },
+          { fallbackLabel: 'IT Department', match: /\bit\b|it[\s_&-]*tech|web/i },
         ]
           .map((spec) => {
             const dept = departments.find(
               (d) => spec.match.test(String(d.name || '')) || spec.match.test(String(d.slug || ''))
             );
-            return dept ? { ...dept, displayLabel: spec.label } : null;
+            return dept ? { ...dept, displayLabel: dept.name || spec.fallbackLabel } : null;
           })
           .filter(Boolean)
           .map((dept) => {

@@ -23,7 +23,10 @@ export default function Users({ collapsed }) {
 
   const current = auth.getUser()
   const currentRoles = current?.roles || (current?.role ? [current.role] : [])
-  const isAdmin = currentRoles.some((r) => typeof r === 'string' && ['admin', 'superadmin', 'founder'].includes(r.toLowerCase()))
+  const canManageTeam =
+    currentRoles.some(
+      (r) => typeof r === 'string' && ['admin', 'superadmin', 'founder', 'department_head', 'dept_manager'].includes(r.toLowerCase())
+    ) || current?.featurePermissions?.users === 'write'
 
   return (
     <div className={`te-page ${collapsed ? 'collapsed-main' : ''}`}>
@@ -36,7 +39,7 @@ export default function Users({ collapsed }) {
           </p>
         </div>
 
-        {isAdmin && (
+        {canManageTeam && (
           <button
             type="button"
             className="te-btn-primary"
@@ -99,7 +102,9 @@ export default function Users({ collapsed }) {
                 }}
               >
                 <div style={{ fontWeight: 700, color: '#111827' }}>{c.clientName || c.name}</div>
-                <div style={{ color: '#6b7280', fontSize: 12.5 }}>{c.email || c.username}</div>
+                <div style={{ color: '#6b7280', fontSize: 12.5 }}>
+                  {c.phone || (c.email && !c.email.endsWith('@client.aceos.local') ? c.email : (c.username || 'Mobile login'))}
+                </div>
               </div>
             ))}
           </div>

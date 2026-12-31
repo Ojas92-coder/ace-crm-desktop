@@ -10,7 +10,33 @@ export function AuthProvider({ children }){
   useEffect(()=>{
     const onStorage = ()=> setUser(auth.getUser())
     window.addEventListener('storage', onStorage)
-    return ()=> window.removeEventListener('storage', onStorage)
+
+    let lastSync = 0
+    async function syncMe(force = false) {
+      const currentAuth = auth.getAuth()
+      if (!currentAuth?.token) return
+      const now = Date.now()
+      if (!force && now - lastSync < 15000) return
+      lastSync = now
+      try {
+        const res = await api.authFetch('/api/auth/me')
+        if (!res.ok) return
+        const data = await res.json().catch(() => null)
+        if (data?.user) {
+          auth.setAuth({ ...currentAuth, user: data.user })
+          setUser(auth.getUser())
+        }
+      } catch {}
+    }
+
+    syncMe(true)
+    const onFocus = () => syncMe(false)
+    window.addEventListener('focus', onFocus)
+
+    return ()=> {
+      window.removeEventListener('storage', onStorage)
+      window.removeEventListener('focus', onFocus)
+    }
   },[])
 
   useEffect(()=>{

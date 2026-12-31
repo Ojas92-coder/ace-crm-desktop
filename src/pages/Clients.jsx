@@ -78,7 +78,9 @@ export default function Clients({ collapsed }) {
 
   const current = auth.getUser()
   const currentRoles = current?.roles || (current?.role ? [current.role] : [])
-  const isAdmin = currentRoles.some(r => typeof r === 'string' && ['admin', 'superadmin'].includes(r.toLowerCase()))
+  const isAdmin =
+    currentRoles.some(r => typeof r === 'string' && ['admin', 'superadmin', 'founder'].includes(r.toLowerCase())) ||
+    current?.featurePermissions?.clients === 'write'
 
   const filteredClients = useMemo(() => {
     return clients.filter(c => {

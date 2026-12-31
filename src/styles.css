@@ -274,11 +274,19 @@ table td {
 /* Crisp text visibility & responsive scaling on any laptop or desktop screen */
 @media (max-width: 1366px) {
   .sidebar {
-    width: 244px !important;
+    width: 244px;
+  }
+  .sidebar.collapsed {
+    width: 76px;
+    padding: 20px 10px;
   }
   .main-viewport {
     margin-left: 244px;
     width: calc(100% - 244px);
+  }
+  .main-viewport.collapsed {
+    margin-left: 76px;
+    width: calc(100% - 76px);
   }
   .cd-page,
   .tb-page {
@@ -288,11 +296,36 @@ table td {
 
 @media (max-width: 1024px) {
   .sidebar {
-    width: 220px !important;
+    width: 220px;
+  }
+  .sidebar.collapsed {
+    width: 72px;
+    padding: 18px 8px;
   }
   .main-viewport {
     margin-left: 220px;
     width: calc(100% - 220px);
+  }
+  .main-viewport.collapsed {
+    margin-left: 72px;
+    width: calc(100% - 72px);
+  }
+}
+
+@media (max-width: 768px) {
+  .app-shell {
+    flex-direction: column;
+  }
+  .sidebar,
+  .sidebar.collapsed {
+    width: 100%;
+    position: relative;
+    height: auto;
+  }
+  .main-viewport,
+  .main-viewport.collapsed {
+    margin-left: 0;
+    width: 100%;
   }
 }
 

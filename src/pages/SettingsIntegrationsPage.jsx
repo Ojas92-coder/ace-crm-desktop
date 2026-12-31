@@ -17,6 +17,7 @@ import {
   ChevronRight,
   MessageCircle,
   KeyRound,
+  FileCode,
   Clock,
   Lock,
   Eye,
@@ -62,6 +63,7 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   const [activePlatform, setActivePlatform] = useState('web');
 
   const [inputMode, setInputMode] = useState('json');
+  const [fcmPlatform, setFcmPlatform] = useState('web');
   const [serviceAccountJson, setServiceAccountJson] = useState('');
   const [projectId, setProjectId] = useState('');
   const [clientEmail, setClientEmail] = useState('');
@@ -538,7 +540,7 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                   Build Task Approval Team
                 </h3>
                 <p style={{ margin: 0, fontSize: 13, color: 'var(--muted)', lineHeight: 1.5 }}>
-                  Configure Manager, SM assistant, Final check, and Client approval owners for Ad run, Video, Graphics, Social media &amp; Website.
+                  Configure Manager, Level 2 Check, Final check, and Client approval owners for Meta Ads, Video, Graphics, Social media &amp; IT.
                 </p>
               </div>
 
@@ -913,7 +915,7 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                   type="checkbox"
                   checked={purgeConfirmChecked}
                   onChange={(e) => setPurgeConfirmChecked(e.target.checked)}
-                  style={{ marginTop: 2 }}
+                  style={{ width: 16, height: 16, minWidth: 16, marginTop: 2, accentColor: '#ef4444', cursor: 'pointer', flexShrink: 0 }}
                 />
                 <span>I understand this permanently deletes all data from Primary and Backup databases.</span>
               </label>
@@ -1094,10 +1096,7 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
     setMessage('');
     setSaving(true);
     try {
-      const payload =
-        inputMode === 'json'
-          ? { serviceAccountJson }
-          : { projectId, clientEmail, privateKey };
+      const payload = { serviceAccountJson, platform: activePlatform };
 
       const res = await api.authFetch('/api/integrations/fcm', {
         method: 'POST',
@@ -2349,6 +2348,8 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
             {PLATFORM_TABS.map((tab) => {
               const Icon = tab.icon;
               const active = activePlatform === tab.key;
+              const platInfo = platforms?.[tab.key];
+              const isSaved = Boolean(platInfo?.updatedAt);
               return (
                 <button
                   key={tab.key}
@@ -2358,22 +2359,40 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                     display: 'flex',
                     flexDirection: 'column',
                     alignItems: 'flex-start',
-                    gap: 4,
-                    padding: '10px 12px',
-                    borderRadius: 10,
-                    border: active ? '1.5px solid #6366f1' : '1px solid var(--border)',
-                    background: active ? 'rgba(99, 102, 241, 0.09)' : 'var(--card-2)',
-                    color: 'var(--text)',
+                    gap: 6,
+                    padding: '11px 13px',
+                    borderRadius: 12,
+                    border: active ? '1.5px solid #4338ca' : '1px solid var(--border)',
+                    background: active ? 'linear-gradient(135deg, #4f46e5, #6366f1)' : 'var(--card-2)',
+                    color: active ? '#ffffff' : 'var(--text)',
+                    boxShadow: active ? '0 8px 18px rgba(79, 70, 229, 0.24)' : 'none',
                     cursor: 'pointer',
                     textAlign: 'left',
+                    transition: 'all 0.16s ease',
                   }}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13, color: active ? '#6366f1' : 'var(--text)' }}>
-                    <Icon size={14} />
-                    <span>{tab.label}</span>
+                  <div style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontWeight: 700, fontSize: 13 }}>
+                      <Icon size={14} />
+                      <span>{tab.label}</span>
+                    </div>
+                    {isSaved && (
+                      <span
+                        style={{
+                          fontSize: 10,
+                          fontWeight: 700,
+                          padding: '2px 6px',
+                          borderRadius: 999,
+                          background: active ? 'rgba(255,255,255,0.22)' : '#dcfce7',
+                          color: active ? '#ffffff' : '#15803d',
+                        }}
+                      >
+                        Saved
+                      </span>
+                    )}
                   </div>
-                  <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-                    {platforms?.[tab.key]?.registeredDevices || 0} devices
+                  <span style={{ fontSize: 11, color: active ? 'rgba(255,255,255,0.86)' : 'var(--muted)' }}>
+                    {platInfo?.registeredDevices || 0} devices · {platInfo?.enabled ? 'Active' : 'Off'}
                   </span>
                 </button>
               );
@@ -2381,14 +2400,51 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
           </div>
 
           <form onSubmit={handleSavePlatform} style={{ display: 'grid', gap: 14 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, fontWeight: 600 }}>
-              <input
-                type="checkbox"
-                checked={Boolean(currentPlat.enabled)}
-                onChange={(e) => updatePlatformField(activePlatform, 'enabled', e.target.checked)}
-              />
-              <span>Enable {activePlatform.toUpperCase()} Platform</span>
-            </label>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+              <label
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 9,
+                  padding: '8px 13px',
+                  borderRadius: 9,
+                  border: '1px solid var(--border)',
+                  background: 'var(--card-2)',
+                  fontSize: 13,
+                  fontWeight: 600,
+                  cursor: 'pointer',
+                  width: 'fit-content',
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={Boolean(currentPlat.enabled)}
+                  onChange={(e) => updatePlatformField(activePlatform, 'enabled', e.target.checked)}
+                  style={{ width: 16, height: 16, minWidth: 16, margin: 0, accentColor: '#4f46e5', cursor: 'pointer', flexShrink: 0 }}
+                />
+                <span>Enable {activePlatform.toUpperCase()} Platform</span>
+              </label>
+
+              {currentPlat.updatedAt && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                    padding: '5px 10px',
+                    borderRadius: 999,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    background: '#ecfdf5',
+                    color: '#047857',
+                    border: '1px solid #a7f3d0',
+                  }}
+                >
+                  <CheckCircle2 size={13} />
+                  <span>Saved · {new Date(currentPlat.updatedAt).toLocaleString()}</span>
+                </span>
+              )}
+            </div>
 
             {activePlatform === 'web' && (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 12 }}>
@@ -2454,6 +2510,7 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                     type="checkbox"
                     checked={Boolean(currentPlat.nativeToastEnabled)}
                     onChange={(e) => updatePlatformField('desktop', 'nativeToastEnabled', e.target.checked)}
+                    style={{ width: 16, height: 16, minWidth: 16, margin: 0, accentColor: '#4f46e5', cursor: 'pointer', flexShrink: 0 }}
                   />
                   <span>Enable Native Windows Toast Notifications</span>
                 </label>
@@ -2546,8 +2603,13 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
           </form>
         </div>
 
-        {/* Right Column: FCM Server Key + MySQL Failover */}
+        {/* Right Column: FCM Server Key (synced with selected left platform) */}
         <div style={{ display: 'grid', gap: 20 }}>
+          {(() => {
+            const activeTabInfo = PLATFORM_TABS.find((t) => t.key === activePlatform);
+            const platFcm = fcmStatus?.byPlatform?.[activePlatform];
+            const isPlatConfigured = Boolean(platFcm?.configured);
+            return (
           <div
             style={{
               background: 'var(--card, #fff)',
@@ -2559,7 +2621,9 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12, gap: 8 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Bell size={18} color="#6366f1" />
-                <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>FCM Server Key</h2>
+                <h2 style={{ fontSize: 15, fontWeight: 700, margin: 0 }}>
+                  FCM Server Key · {activeTabInfo?.label || activePlatform.toUpperCase()}
+                </h2>
               </div>
               <span
                 style={{
@@ -2570,67 +2634,60 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                   borderRadius: 999,
                   fontSize: 11,
                   fontWeight: 600,
-                  background: fcmStatus?.configured ? '#dcfce7' : '#fef3c7',
-                  color: fcmStatus?.configured ? '#15803d' : '#b45309',
+                  background: isPlatConfigured ? '#dcfce7' : '#fef3c7',
+                  color: isPlatConfigured ? '#15803d' : '#b45309',
                 }}
               >
-                {fcmStatus?.configured ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
-                <span>{fcmStatus?.configured ? `Active (${fcmStatus.source})` : 'Not Set'}</span>
+                {isPlatConfigured ? <CheckCircle2 size={13} /> : <AlertTriangle size={13} />}
+                <span>{isPlatConfigured ? 'Saved' : 'Not Set'}</span>
               </span>
             </div>
 
             <p style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 12 }}>
-              Paste the Service Account JSON from Firebase Console → Project Settings → Service Accounts.
+              Paste the Firebase Service Account JSON for <strong>{activeTabInfo?.label || activePlatform.toUpperCase()}</strong>. Switching tabs on the left switches this key automatically.
             </p>
 
-            <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
-              <button
-                type="button"
-                className="btn-dash-action"
-                onClick={() => setInputMode('json')}
-                style={inputMode === 'json' ? { background: '#6366f1', color: '#fff', borderColor: '#6366f1' } : {}}
+            {isPlatConfigured && (
+              <div
+                style={{
+                  marginBottom: 12,
+                  padding: '10px 12px',
+                  borderRadius: 10,
+                  background: '#ecfdf5',
+                  border: '1px solid #a7f3d0',
+                  display: 'grid',
+                  gap: 4,
+                  fontSize: 12,
+                  color: '#065f46',
+                }}
               >
-                JSON Paste
-              </button>
-              <button
-                type="button"
-                className="btn-dash-action"
-                onClick={() => setInputMode('manual')}
-                style={inputMode === 'manual' ? { background: '#6366f1', color: '#fff', borderColor: '#6366f1' } : {}}
-              >
-                Manual Fields
-              </button>
-            </div>
+                <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <CheckCircle2 size={14} />
+                  <span>Saved {activeTabInfo?.label || activePlatform.toUpperCase()} Key</span>
+                </div>
+                {platFcm.projectId && <div>Project ID: <strong>{platFcm.projectId}</strong></div>}
+                {platFcm.clientEmail && (
+                  <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    Client Email: <strong>{platFcm.clientEmail}</strong>
+                  </div>
+                )}
+              </div>
+            )}
 
             <form onSubmit={handleSaveFcm} style={{ display: 'grid', gap: 10 }}>
-              {inputMode === 'json' ? (
-                <textarea
-                  rows={5}
-                  required
-                  placeholder='{ "type": "service_account", "project_id": "...", "client_email": "...", "private_key": "..." }'
-                  value={serviceAccountJson}
-                  onChange={(e) => setServiceAccountJson(e.target.value)}
-                  style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 11.5 }}
-                />
-              ) : (
-                <>
-                  <input type="text" required placeholder="Project ID" value={projectId} onChange={(e) => setProjectId(e.target.value)} style={inputStyle} />
-                  <input type="email" required placeholder="Client Email" value={clientEmail} onChange={(e) => setClientEmail(e.target.value)} style={inputStyle} />
-                  <textarea
-                    rows={3}
-                    required
-                    placeholder={fcmStatus?.hasPrivateKey ? 'Private Key saved (paste new to replace)' : 'Private Key'}
-                    value={privateKey}
-                    onChange={(e) => setPrivateKey(e.target.value)}
-                    style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 11.5 }}
-                  />
-                </>
-              )}
+              <textarea
+                rows={5}
+                required
+                placeholder={`Paste ${activeTabInfo?.label || activePlatform.toUpperCase()} Service Account JSON:\n{ "type": "service_account", "project_id": "...", "client_email": "...", "private_key": "..." }`}
+                value={serviceAccountJson}
+                onChange={(e) => setServiceAccountJson(e.target.value)}
+                style={{ ...inputStyle, fontFamily: 'monospace', fontSize: 11.5 }}
+              />
 
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
                 <button type="submit" className="btn-dash-primary" disabled={saving}>
                   <Sparkles size={13} />
-                  <span>{saving ? 'Saving...' : 'Save Key'}</span>
+                  <span>{saving ? 'Saving...' : `Save ${activePlatform.toUpperCase()} Key`}</span>
                 </button>
                 {fcmStatus?.source === 'database' && (
                   <button
@@ -2647,6 +2704,8 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
               </div>
             </form>
           </div>
+            );
+          })()}
 
         </div>
       </div>

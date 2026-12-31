@@ -14,6 +14,9 @@ import {
   AtSign,
   Users,
   Download,
+  Forward,
+  Check,
+  Search,
 } from 'lucide-react'
 import api, { resolveUrl } from '../utils/api'
 import { getUser, getAuth } from '../utils/auth'
@@ -99,8 +102,17 @@ export default function TeamsConversationView({
   const [confirmDeleteGroup, setConfirmDeleteGroup] = useState(false)
   const [groupModalError, setGroupModalError] = useState('')
   const [savingGroup, setSavingGroup] = useState(false)
+  const [dragReply, setDragReply] = useState({ msgId: null, offsetX: 0 })
+  const [forwardMsg, setForwardMsg] = useState(null)
+  const [forwardConversations, setForwardConversations] = useState([])
+  const [forwardSearch, setForwardSearch] = useState('')
+  const [forwardSelected, setForwardSelected] = useState([]) // [{ kind: 'employee'|'conv', id, label, item }]
+  const [forwarding, setForwarding] = useState(false)
+  const [forwardNotice, setForwardNotice] = useState('')
   const messagesEndRef = useRef(null)
   const fileInputRef = useRef(null)
+  const messageInputRef = useRef(null)
+  const dragStartRef = useRef({ msgId: null, startX: 0, startY: 0, active: false })
   const currentUser = getUser()
   const userRoles = (Array.isArray(currentUser?.roles) ? currentUser.roles : [currentUser?.role])
     .filter(Boolean)
@@ -114,6 +126,7 @@ export default function TeamsConversationView({
     setAttachments([])
     setMentions([])
     setMentionQuery(null)
+    setDragReply({ msgId: null, offsetX: 0 })
     const timer = setInterval(() => {
       if (mounted && conversation?._id) loadMessages(true, true)
     }, 4000)
@@ -319,6 +332,125 @@ export default function TeamsConversationView({
     } catch (err) {
       console.error('Delete message error:', err)
     }
+  }
+
+  async function openForwardModal(msg) {
+    setForwardMsg(msg)
+    setForwardSearch('')
+    setForwardSelected([])
+    try {
+      const res = await api.authFetch('/api/teams/conversations')
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}))
+        const list = Array.isArray(data) ? data : data.conversations || []
+        setForwardConversations(list.filter((c) => c.teamsChatType !== 'direct' && c.teams_chat_type !== 'direct'))
+      }
+    } catch {
+      // non-fatal; employees list is still available
+    }
+  }
+
+  function toggleForwardTarget(target) {
+    setForwardSelected((prev) => {
+      const exists = prev.some((t) => t.kind === target.kind && String(t.id) === String(target.id))
+      if (exists) return prev.filter((t) => !(t.kind === target.kind && String(t.id) === String(target.id)))
+      return [...prev, target]
+    })
+  }
+
+  async function handleConfirmForward() {
+    if (!forwardMsg || forwardSelected.length === 0 || forwarding) return
+    setForwarding(true)
+    try {
+      const rawAtts = Array.isArray(forwardMsg.attachments) ? forwardMsg.attachments : []
+      const cleanAtts = rawAtts
+        .filter((a) => a && a.status !== 'uploading' && a.status !== 'failed')
+        .map((a) => ({
+          url: a.url || (a.driveFileId || a.driveId ? `/api/drive/stream/${a.driveFileId || a.driveId}` : ''),
+          driveFileId: a.driveFileId || a.driveId || null,
+          driveId: a.driveId || a.driveFileId || null,
+          filename: a.filename || a.originalName || 'file',
+          originalName: a.originalName || a.filename || 'file',
+          size: a.size || 0,
+          mimetype: a.mimetype || a.mimeType || 'application/octet-stream',
+        }))
+      const textBody = String(forwardMsg.text || '').trim() || (cleanAtts.length > 0 ? 'Forwarded media' : '')
+
+      for (const target of forwardSelected) {
+        let targetConvId = target.kind === 'conv' ? target.id : null
+        if (target.kind === 'employee') {
+          const emp = target.item
+          const dmRes = await api.authFetch('/api/teams/direct-chat', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              targetUserId: emp.isClient ? null : (emp.id || emp._id),
+              targetClientId: emp.isClient ? emp.clientId : null,
+              targetUsername: emp.username,
+              targetFullName: emp.fullName || emp.name,
+            }),
+          })
+          if (dmRes.ok) {
+            const dmData = await dmRes.json()
+            targetConvId = dmData?._id || dmData?.id
+          }
+        }
+        if (targetConvId) {
+          await api.authFetch(`/api/teams/conversations/${targetConvId}/messages`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              text: textBody,
+              attachments: cleanAtts,
+            }),
+          })
+        }
+      }
+
+      const count = forwardSelected.length
+      setForwardMsg(null)
+      setForwardSelected([])
+      setForwardNotice(`Forwarded to ${count} ${count === 1 ? 'chat' : 'chats'}`)
+      setTimeout(() => setForwardNotice(''), 2600)
+      if (onRefresh) onRefresh(true)
+    } catch (err) {
+      console.error('Forward failed:', err)
+    } finally {
+      setForwarding(false)
+    }
+  }
+
+  function handleBubblePointerDown(e, msgId) {
+    if (e.button && e.button !== 0) return
+    if (e.target?.closest?.('button, a, video, audio, input, textarea')) return
+    dragStartRef.current = { msgId, startX: e.clientX, startY: e.clientY, active: true }
+  }
+
+  function handleBubblePointerMove(e, msgId) {
+    const st = dragStartRef.current
+    if (!st.active || st.msgId !== msgId) return
+    const dx = e.clientX - st.startX
+    const dy = e.clientY - st.startY
+    if (Math.abs(dy) > 28 && Math.abs(dx) < 15) {
+      dragStartRef.current = { msgId: null, startX: 0, startY: 0, active: false }
+      setDragReply({ msgId: null, offsetX: 0 })
+      return
+    }
+    if (Math.abs(dx) > 8) {
+      const clamped = Math.max(-72, Math.min(72, dx))
+      setDragReply({ msgId, offsetX: clamped })
+    }
+  }
+
+  function handleBubblePointerEnd(m) {
+    const st = dragStartRef.current
+    const currentOffset = dragReply.msgId === (m._id || m.id) ? dragReply.offsetX : 0
+    dragStartRef.current = { msgId: null, startX: 0, startY: 0, active: false }
+    if (st.active && Math.abs(currentOffset) >= 42) {
+      setReplyTo(m)
+      setTimeout(() => messageInputRef.current?.focus(), 20)
+    }
+    setDragReply({ msgId: null, offsetX: 0 })
   }
 
   const isDirect =
@@ -593,6 +725,10 @@ export default function TeamsConversationView({
               : ''
             const reactions = m.reactions && typeof m.reactions === 'object' ? Object.entries(m.reactions) : []
 
+            const isDragged = dragReply.msgId === msgId
+            const dragX = isDragged ? dragReply.offsetX : 0
+            const dragReady = Math.abs(dragX) >= 42
+
             return (
               <div key={msgId} className={`msg-row ${isMe ? 'msg-out' : 'msg-in'}`}>
                 {!isMe && (
@@ -600,7 +736,41 @@ export default function TeamsConversationView({
                     {getInitials(senderName)}
                   </div>
                 )}
-                <div className="msg-bubble-wrap">
+                <div
+                  className="msg-bubble-wrap"
+                  onPointerDown={(e) => handleBubblePointerDown(e, msgId)}
+                  onPointerMove={(e) => handleBubblePointerMove(e, msgId)}
+                  onPointerUp={() => handleBubblePointerEnd(m)}
+                  onPointerCancel={() => handleBubblePointerEnd(m)}
+                  style={{
+                    transform: dragX ? `translateX(${dragX}px)` : undefined,
+                    transition: isDragged ? 'none' : 'transform 0.18s ease',
+                    cursor: 'grab',
+                    userSelect: isDragged ? 'none' : undefined,
+                  }}
+                  title="Drag left/right to reply"
+                >
+                  {isDragged && Math.abs(dragX) > 14 && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        top: '50%',
+                        [dragX > 0 ? 'left' : 'right']: -32,
+                        transform: 'translateY(-50%)',
+                        width: 24,
+                        height: 24,
+                        borderRadius: 999,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        background: dragReady ? 'var(--teams-purple, #5b5fc7)' : 'rgba(148,163,184,0.25)',
+                        color: dragReady ? '#fff' : 'var(--muted)',
+                        pointerEvents: 'none',
+                      }}
+                    >
+                      <Reply size={13} />
+                    </div>
+                  )}
                   {/* Hover-Only Floating Reaction & Action Toolbar */}
                   <div className={`msg-hover-toolbar ${isMe ? 'is-mine' : 'is-theirs'}`}>
                     {QUICK_EMOJIS.map((em) => (
@@ -617,11 +787,22 @@ export default function TeamsConversationView({
                     <span className="msg-hover-sep" />
                     <button
                       type="button"
-                      onClick={() => setReplyTo(m)}
+                      onClick={() => {
+                        setReplyTo(m)
+                        setTimeout(() => messageInputRef.current?.focus(), 20)
+                      }}
                       title="Reply"
                       className="msg-hover-act-btn"
                     >
                       <Reply size={13} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void openForwardModal(m)}
+                      title="Forward / Share"
+                      className="msg-hover-act-btn"
+                    >
+                      <Forward size={13} />
                     </button>
                     {isMe && (
                       <button
@@ -670,9 +851,64 @@ export default function TeamsConversationView({
                           const isVid = isVideoAtt(att)
                           const isImg = !isVid && isImageAtt(att)
                           if (att.status === 'uploading' || att.status === 'failed') {
-                            return <div key={idx} style={{ fontSize: 11, opacity: 0.8 }}>
-                              {fileName} · {att.status === 'uploading' ? 'Uploading…' : 'Upload failed'}
-                            </div>
+                            const job = uploadJobs.find((item) => item.uploadId === att.uploadId)
+                            const pct = job?.pct ?? 0
+                            const isFailed = att.status === 'failed' || job?.status === 'failed'
+                            return (
+                              <div
+                                key={idx}
+                                style={{
+                                  display: 'grid',
+                                  gap: 6,
+                                  minWidth: 210,
+                                  maxWidth: 270,
+                                  padding: '8px 10px',
+                                  borderRadius: 10,
+                                  background: isMe ? 'rgba(255,255,255,0.16)' : 'rgba(91, 95, 199, 0.08)',
+                                  border: `1px solid ${isFailed ? 'rgba(239, 68, 68, 0.45)' : isMe ? 'rgba(255,255,255,0.24)' : 'rgba(91, 95, 199, 0.22)'}`,
+                                }}
+                              >
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, fontSize: 12 }}>
+                                  <span style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                    {fileName}
+                                  </span>
+                                  <span style={{ fontWeight: 700, fontSize: 11, whiteSpace: 'nowrap', color: isFailed ? '#fca5a5' : 'inherit' }}>
+                                    {isFailed ? 'Failed' : job?.status === 'queued' ? 'Queued' : `${pct}%`}
+                                  </span>
+                                </div>
+                                <div style={{ height: 5, borderRadius: 999, background: isMe ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.08)', overflow: 'hidden' }}>
+                                  <div
+                                    style={{
+                                      width: `${isFailed ? 100 : Math.max(4, Math.min(100, pct))}%`,
+                                      height: '100%',
+                                      background: isFailed ? '#ef4444' : isMe ? '#ffffff' : 'var(--teams-purple, #5b5fc7)',
+                                      transition: 'width 0.2s ease',
+                                    }}
+                                  />
+                                </div>
+                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 10.5, opacity: 0.85 }}>
+                                  <span>{isFailed ? 'Could not send file' : isMe ? 'Uploading to Drive…' : 'Sending file…'}</span>
+                                  {isFailed && job && (
+                                    <button
+                                      type="button"
+                                      onClick={() => void uploadTeamAttachment(job)}
+                                      style={{
+                                        border: 'none',
+                                        borderRadius: 5,
+                                        padding: '2px 7px',
+                                        background: '#ef4444',
+                                        color: '#fff',
+                                        fontSize: 10.5,
+                                        fontWeight: 600,
+                                        cursor: 'pointer',
+                                      }}
+                                    >
+                                      Retry
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            )
                           }
                           if (!fileUrl) return null
                           return (
@@ -929,16 +1165,6 @@ export default function TeamsConversationView({
           style={{ display: 'none' }}
           onChange={handleFileSelect}
         />
-        {uploadJobs.length > 0 && (
-          <div className="msg-input-upload-progress" role="status">
-            {uploadJobs.map((job) => <div key={job.uploadId}>
-              <span>{job.status === 'failed' ? `Could not send: ${job.file.name}` : `Uploading ${job.file.name}`}</span>
-              {job.status === 'failed'
-                ? <button type="button" onClick={() => void uploadTeamAttachment(job)}>Retry</button>
-                : <strong>{job.status === 'queued' ? 'Queued' : `${job.pct}%`}</strong>}
-            </div>)}
-          </div>
-        )}
         <button
           type="button"
           className="btn-conv-tool"
@@ -949,6 +1175,7 @@ export default function TeamsConversationView({
           <Paperclip size={15} />
         </button>
         <input
+          ref={messageInputRef}
           type="text"
           value={inputText}
           onChange={handleInputChange}
@@ -969,18 +1196,21 @@ export default function TeamsConversationView({
 
       {/* Group Members & Group Admin Manage Modal */}
       {showMembersModal && (
-        <div className="onboarding-modal-overlay" onClick={() => !savingGroup && setShowMembersModal(false)}>
-          <div className="onboarding-modal" style={{ maxWidth: 480, borderRadius: 16, padding: '20px 22px' }} onClick={(e) => e.stopPropagation()}>
-            <div className="onboarding-modal-head" style={{ paddingBottom: 12, borderBottom: '1px solid var(--border)' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: 16, fontWeight: 750 }}>
-                  {conversation.title} — Members
-                </h3>
-                <p style={{ margin: '2px 0 0', fontSize: 12, color: 'var(--muted)' }}>
-                  {canManageGroup
-                    ? 'Group Admin: Add/remove members, rename, or delete this group'
-                    : 'Members in this group (only Group Admin can edit or delete)'}
-                </p>
+        <div className="tcv-modal-overlay" onClick={() => !savingGroup && setShowMembersModal(false)}>
+          <div className="tcv-modal" style={{ maxWidth: 480 }} onClick={(e) => e.stopPropagation()}>
+            <div className="tcv-modal-head">
+              <div className="tcv-modal-head-left">
+                <div className="tcv-modal-badge">
+                  <Users size={18} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h3 className="tcv-modal-title">{conversation.title} — Members</h3>
+                  <p className="tcv-modal-sub">
+                    {canManageGroup
+                      ? 'Group Admin: Add/remove members, rename, or delete this group'
+                      : 'Members in this group (only Group Admin can edit or delete)'}
+                  </p>
+                </div>
               </div>
               <button
                 type="button"
@@ -990,6 +1220,7 @@ export default function TeamsConversationView({
                 <X size={16} />
               </button>
             </div>
+            <div className="tcv-modal-body">
 
             {groupModalError && (
               <div style={{ marginTop: 12, padding: '9px 12px', borderRadius: 9, background: 'rgba(239,68,68,0.12)', border: '1px solid rgba(239,68,68,0.35)', color: '#ef4444', fontSize: 12.5, fontWeight: 600 }}>
@@ -1211,9 +1442,179 @@ export default function TeamsConversationView({
                 </div>
               </div>
             </form>
+            </div>
           </div>
         </div>
       )}
+
+      {/* Forward / Share Toast */}
+      {forwardNotice && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: 76,
+            right: 20,
+            zIndex: 30,
+            padding: '8px 14px',
+            borderRadius: 10,
+            background: '#059669',
+            color: '#fff',
+            fontSize: 12.5,
+            fontWeight: 600,
+            boxShadow: '0 8px 20px rgba(0,0,0,0.18)',
+          }}
+        >
+          {forwardNotice}
+        </div>
+      )}
+
+      {/* Forward / Share Message & Media Modal */}
+      {forwardMsg && (() => {
+        const q = forwardSearch.trim().toLowerCase()
+        const colleagueTargets = employees
+          .filter((e) => Number(e?.id || e?._id) !== Number(currentUser?.id))
+          .map((e) => ({
+            kind: 'employee',
+            id: e.id || e._id,
+            label: e.fullName || e.name || e.username,
+            sub: e.isClient ? 'Client' : e.department || 'Employee',
+            item: e,
+          }))
+        const groupChannelTargets = forwardConversations
+          .filter((c) => String(c._id || c.id) !== String(conversation?._id || conversation?.id))
+          .map((c) => ({
+            kind: 'conv',
+            id: c._id || c.id,
+            label: c.title || 'Channel / Group',
+            sub: c.isGroup ? `Group (${c.members?.length || 0})` : 'Channel',
+            item: c,
+          }))
+        const allTargets = [...colleagueTargets, ...groupChannelTargets].filter(
+          (t) => !q || `${t.label} ${t.sub}`.toLowerCase().includes(q)
+        )
+        const readyAtts = Array.isArray(forwardMsg.attachments)
+          ? forwardMsg.attachments.filter((a) => a && a.status !== 'uploading' && a.status !== 'failed')
+          : []
+        const attCount = readyAtts.length
+        const firstAttName = readyAtts[0]?.originalName || readyAtts[0]?.filename || ''
+        return (
+          <div className="tcv-modal-overlay" onClick={() => !forwarding && setForwardMsg(null)}>
+            <div className="tcv-modal" onClick={(e) => e.stopPropagation()}>
+              <div className="tcv-modal-head">
+                <div className="tcv-modal-head-left">
+                  <div className="tcv-modal-badge">
+                    <Forward size={18} />
+                  </div>
+                  <div style={{ minWidth: 0 }}>
+                    <h3 className="tcv-modal-title">Forward / Share Message</h3>
+                    <p className="tcv-modal-sub">
+                      Send directly to colleagues, groups, or channels
+                    </p>
+                  </div>
+                </div>
+                <button type="button" className="btn-close-quick" onClick={() => setForwardMsg(null)} disabled={forwarding}>
+                  <X size={16} />
+                </button>
+              </div>
+
+              <div className="tcv-modal-body">
+                <div className="tcv-forward-preview">
+                  {attCount > 0 ? <Film size={15} color="var(--teams-purple, #5b5fc7)" /> : <MessageSquare size={15} color="var(--teams-purple, #5b5fc7)" />}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    {attCount > 0 && (
+                      <div style={{ fontWeight: 650, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {attCount === 1 ? firstAttName : `${attCount} attachments (${firstAttName}…)`}
+                      </div>
+                    )}
+                    {forwardMsg.text && !/^(Attachment|Forwarded media)$/i.test(String(forwardMsg.text).trim()) && (
+                      <div style={{ fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {String(forwardMsg.text).slice(0, 90)}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="tcv-forward-search-wrap">
+                  <Search size={14} />
+                  <input
+                    type="text"
+                    className="tcv-forward-search"
+                    value={forwardSearch}
+                    onChange={(e) => setForwardSearch(e.target.value)}
+                    placeholder="Search colleague, group, or channel..."
+                    autoFocus
+                  />
+                </div>
+
+                <div className="tcv-forward-list">
+                  {allTargets.length === 0 ? (
+                    <div style={{ textAlign: 'center', padding: 24, fontSize: 12.5, color: 'var(--muted)' }}>
+                      No matching chats found
+                    </div>
+                  ) : (
+                    allTargets.map((t) => {
+                      const checked = forwardSelected.some(
+                        (s) => s.kind === t.kind && String(s.id) === String(t.id)
+                      )
+                      return (
+                        <button
+                          key={`${t.kind}-${t.id}`}
+                          type="button"
+                          className={`tcv-forward-item ${checked ? 'is-selected' : ''}`}
+                          onClick={() => toggleForwardTarget(t)}
+                        >
+                          <div className="tcv-forward-avatar">{getInitials(t.label)}</div>
+                          <div style={{ flex: 1, minWidth: 0 }}>
+                            <div style={{ fontWeight: 650, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                              {t.label}
+                            </div>
+                            <div style={{ fontSize: 11, color: 'var(--muted)' }}>{t.sub}</div>
+                          </div>
+                          <div className="tcv-forward-check">
+                            {checked && <Check size={12} strokeWidth={3} />}
+                          </div>
+                        </button>
+                      )
+                    })
+                  )}
+                </div>
+              </div>
+
+              <div className="tcv-modal-foot">
+                <span style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>
+                  {forwardSelected.length > 0
+                    ? `${forwardSelected.length} selected`
+                    : 'Select one or more chats'}
+                </span>
+                <div style={{ display: 'flex', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="btn-dash-action"
+                    onClick={() => setForwardMsg(null)}
+                    disabled={forwarding}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-dash-primary"
+                    disabled={forwardSelected.length === 0 || forwarding}
+                    onClick={() => void handleConfirmForward()}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 6, background: 'var(--teams-purple, #5b5fc7)' }}
+                  >
+                    <Forward size={14} />
+                    <span>
+                      {forwarding
+                        ? 'Forwarding...'
+                        : `Forward${forwardSelected.length > 0 ? ` (${forwardSelected.length})` : ''}`}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        )
+      })()}
     </div>
   )
 }
