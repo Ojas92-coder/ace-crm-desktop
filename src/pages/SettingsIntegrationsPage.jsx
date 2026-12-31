@@ -107,6 +107,11 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
   const [waPhoneId, setWaPhoneId] = useState('');
   const [waAccessToken, setWaAccessToken] = useState('');
 
+  // Smart Integration Key Removal Confirmation Modal states
+  const [removeConfirmModal, setRemoveConfirmModal] = useState(null);
+  const [removeConfirmChecked, setRemoveConfirmChecked] = useState(false);
+  const [removingIntegrationKey, setRemovingIntegrationKey] = useState(false);
+
   // Super Admin Delete All Data states
   const [currentUser, setCurrentUser] = useState(() => auth.getUser());
   const currentRole = String(currentUser?.role || '').toLowerCase();
@@ -1117,24 +1122,35 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
     }
   }
 
-  async function handleRemoveFcm() {
-    setError('');
-    setMessage('');
-    setSaving(true);
-    try {
-      const res = await api.authFetch('/api/integrations/fcm', { method: 'DELETE' });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to remove FCM credentials');
-      setMessage(data.message || 'FCM credentials removed.');
-      setProjectId('');
-      setClientEmail('');
-      setPrivateKey('');
-      await loadAll();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setSaving(false);
-    }
+  function handleRemoveFcm() {
+    setRemoveConfirmChecked(false);
+    setRemoveConfirmModal({
+      title: 'Remove Firebase Push (FCM) Key?',
+      summary: 'You are about to remove the saved Firebase Service Account credentials from the CRM database.',
+      impacts: [
+        'All real-time push notifications for Web, Desktop (.exe), Android, and iOS will stop immediately.',
+        'Employees and clients will miss live push alerts for team chats, task assignments, and approvals.',
+        'Registered device tokens will remain inactive until a new Service Account JSON is saved.',
+      ],
+      confirmLabel: 'Remove FCM Key',
+      onConfirm: async () => {
+        setError('');
+        setMessage('');
+        setSaving(true);
+        try {
+          const res = await api.authFetch('/api/integrations/fcm', { method: 'DELETE' });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Failed to remove FCM credentials');
+          setMessage(data.message || 'FCM credentials removed.');
+          setProjectId('');
+          setClientEmail('');
+          setPrivateKey('');
+          await loadAll();
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   }
 
   async function handleTestPush() {
@@ -1303,19 +1319,27 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
     }
   }
 
-  async function handleDeleteDrive() {
-    if (!window.confirm('Remove saved Google Drive credentials from database?')) return;
-    setError('');
-    setMessage('');
-    try {
-      const res = await api.authFetch('/api/integrations/google-drive', { method: 'DELETE' });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || data.message || 'Failed to remove Drive credentials');
-      setMessage(data.message || 'Google Drive credentials removed.');
-      await loadAll();
-    } catch (err) {
-      setError(err.message || 'Failed to remove Drive credentials');
-    }
+  function handleDeleteDrive() {
+    setRemoveConfirmChecked(false);
+    setRemoveConfirmModal({
+      title: 'Remove Google Drive Credentials?',
+      summary: 'You are about to disconnect the saved Google Drive integration from the CRM database.',
+      impacts: [
+        'Video, image, and large file uploads in Task Builder, Team Chat, Client Portal, and Files & Drive will stop working.',
+        'New uploads will fail until Google Drive (Apps Script / Service Account) is reconfigured.',
+        'Existing file links already saved in tasks and chats will remain untouched.',
+      ],
+      confirmLabel: 'Remove Drive Key',
+      onConfirm: async () => {
+        setError('');
+        setMessage('');
+        const res = await api.authFetch('/api/integrations/google-drive', { method: 'DELETE' });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || data.message || 'Failed to remove Drive credentials');
+        setMessage(data.message || 'Google Drive credentials removed.');
+        await loadAll();
+      },
+    });
   }
 
   return (
@@ -1900,15 +1924,27 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
                   type="button"
                   className="btn-dash-action"
                   style={{ color: '#ef4444' }}
-                  onClick={async () => {
-                    if (!window.confirm('Remove Anthropic Claude API key?')) return;
-                    const res = await api.authFetch('/api/claude/anthropic-key', { method: 'DELETE' });
-                    const d = await res.json().catch(() => ({}));
-                    if (res.ok) {
-                      setGeminiStatus(d);
-                      window.dispatchEvent(new CustomEvent('ace-ai:status-refresh'));
-                      setMessage('Anthropic Claude API key removed.');
-                    }
+                  onClick={() => {
+                    setRemoveConfirmChecked(false);
+                    setRemoveConfirmModal({
+                      title: 'Remove Anthropic Claude API Key?',
+                      summary: 'You are about to delete the saved Anthropic Claude API key from Ace AI.',
+                      impacts: [
+                        'Claude 3.5 Sonnet and Claude 3.5 Haiku will immediately disappear from the Ace AI model selector.',
+                        'Team members using Ace AI will fall back to Gemini or local mode until a new Claude key is added.',
+                      ],
+                      confirmLabel: 'Remove Claude Key',
+                      onConfirm: async () => {
+                        setError('');
+                        setMessage('');
+                        const res = await api.authFetch('/api/claude/anthropic-key', { method: 'DELETE' });
+                        const d = await res.json().catch(() => ({}));
+                        if (!res.ok) throw new Error(d.error || 'Failed to remove Claude key');
+                        setGeminiStatus(d);
+                        window.dispatchEvent(new CustomEvent('ace-ai:status-refresh'));
+                        setMessage('Anthropic Claude API key removed.');
+                      },
+                    });
                   }}
                 >
                   <Trash2 size={14} />
@@ -3000,6 +3036,136 @@ export default function SettingsIntegrationsPage({ collapsed, pageMode = 'all' }
               >
                 <RefreshCw size={14} />
                 <span>Confirm &amp; Run Sync</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* INTEGRATION KEY REMOVAL IMPACT CONFIRMATION MODAL */}
+      {removeConfirmModal && (
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            background: 'rgba(15, 23, 42, 0.58)',
+            backdropFilter: 'blur(4px)',
+            zIndex: 1000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 20,
+          }}
+          onClick={() => !removingIntegrationKey && setRemoveConfirmModal(null)}
+        >
+          <div
+            className="card"
+            style={{
+              maxWidth: 500,
+              width: '100%',
+              padding: 24,
+              borderRadius: 16,
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              boxShadow: '0 24px 54px rgba(15, 23, 42, 0.3)',
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+              <div
+                style={{
+                  width: 38,
+                  height: 38,
+                  borderRadius: 10,
+                  background: 'rgba(239, 68, 68, 0.12)',
+                  color: '#ef4444',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
+                }}
+              >
+                <AlertTriangle size={20} />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: 17 }}>{removeConfirmModal.title}</h3>
+                <p style={{ margin: '3px 0 0', fontSize: 12.5, color: 'var(--muted)' }}>
+                  {removeConfirmModal.summary}
+                </p>
+              </div>
+            </div>
+
+            <div
+              style={{
+                background: 'rgba(239, 68, 68, 0.06)',
+                border: '1px solid rgba(239, 68, 68, 0.22)',
+                borderRadius: 10,
+                padding: '12px 14px',
+                marginBottom: 14,
+              }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#ef4444', marginBottom: 6 }}>
+                What will happen if you remove this key:
+              </div>
+              <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, lineHeight: 1.55, color: 'var(--text)' }}>
+                {removeConfirmModal.impacts.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            <label
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                fontSize: 12.5,
+                fontWeight: 600,
+                cursor: 'pointer',
+                marginBottom: 16,
+              }}
+            >
+              <input
+                type="checkbox"
+                checked={removeConfirmChecked}
+                onChange={(e) => setRemoveConfirmChecked(e.target.checked)}
+              />
+              <span>I understand the impact and want to remove this saved key.</span>
+            </label>
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="btn-dash-action"
+                disabled={removingIntegrationKey}
+                onClick={() => setRemoveConfirmModal(null)}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="btn-dash-primary"
+                disabled={!removeConfirmChecked || removingIntegrationKey}
+                style={{
+                  background: '#dc2626',
+                  borderColor: '#dc2626',
+                  opacity: removeConfirmChecked && !removingIntegrationKey ? 1 : 0.5,
+                  cursor: removeConfirmChecked && !removingIntegrationKey ? 'pointer' : 'not-allowed',
+                }}
+                onClick={async () => {
+                  setRemovingIntegrationKey(true);
+                  try {
+                    await removeConfirmModal.onConfirm();
+                    setRemoveConfirmModal(null);
+                  } catch (err) {
+                    setError(err.message || 'Failed to remove integration key');
+                    setRemoveConfirmModal(null);
+                  } finally {
+                    setRemovingIntegrationKey(false);
+                  }
+                }}
+              >
+                <Trash2 size={14} />
+                <span>{removingIntegrationKey ? 'Removing...' : removeConfirmModal.confirmLabel}</span>
               </button>
             </div>
           </div>

@@ -96,7 +96,8 @@ export default function SecurityLogs({ collapsed }) {
   const [events, setEvents] = useState([])
   const [loadingUsers, setLoadingUsers] = useState(true)
   const [loadingEvents, setLoadingEvents] = useState(true)
-  const [error, setError] = useState('')
+  const [usersError, setUsersError] = useState('')
+  const [eventsError, setEventsError] = useState('')
 
   // Directory filters
   const [userTypeTab, setUserTypeTab] = useState('all') // 'all' | 'employee' | 'client'
@@ -147,22 +148,28 @@ export default function SecurityLogs({ collapsed }) {
   }
 
   const loadUsers = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoadingUsers(true)
+    if (!silent) {
+      setLoadingUsers(true)
+      setUsersError('')
+    }
     try {
       const res = await authFetch('/api/security/users-activity')
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.message || 'Unable to load user directory')
+      if (!res.ok) throw new Error(data.message || `Directory API ${res.status}`)
       setUsers(Array.isArray(data.users) ? data.users : [])
+      setUsersError('')
     } catch (err) {
-      if (!silent) setError(err.message || 'Unable to load users')
+      if (!silent) setUsersError(err.message || 'Unable to load users')
     } finally {
       if (!silent) setLoadingUsers(false)
     }
   }, [])
 
   const loadEvents = useCallback(async ({ silent = false } = {}) => {
-    if (!silent) setLoadingEvents(true)
-    if (!silent) setError('')
+    if (!silent) {
+      setLoadingEvents(true)
+      setEventsError('')
+    }
     try {
       const params = new URLSearchParams()
       params.set('limit', '500')
@@ -172,6 +179,7 @@ export default function SecurityLogs({ collapsed }) {
       if (statusFilter === 'failed') params.set('success', '0')
       if (statusFilter === 'login') params.set('resource', 'auth')
       if (statusFilter === 'visits') params.set('action', 'page.visit')
+      if (statusFilter === 'security') params.set('resource', 'security')
       if (fromDt) {
         const d = new Date(fromDt)
         if (!Number.isNaN(d.getTime())) params.set('from', d.toISOString())
@@ -184,10 +192,11 @@ export default function SecurityLogs({ collapsed }) {
 
       const res = await authFetch(`/api/security/events?${params.toString()}`)
       const data = await res.json().catch(() => ({}))
-      if (!res.ok) throw new Error(data.message || 'Unable to load activity logs')
+      if (!res.ok) throw new Error(data.message || `Events API ${res.status}`)
       setEvents(Array.isArray(data.events) ? data.events : [])
+      setEventsError('')
     } catch (err) {
-      if (!silent) setError(err.message || 'Unable to load activity logs')
+      if (!silent) setEventsError(err.message || 'Unable to load activity logs')
       if (!silent) setEvents([])
     } finally {
       if (!silent) setLoadingEvents(false)
@@ -282,33 +291,36 @@ export default function SecurityLogs({ collapsed }) {
 
   return (
     <div className={`security-page ${collapsed ? 'collapsed-main' : ''}`}>
-      {/* Header */}
-      <header className="dash-header" style={{ marginBottom: 20 }}>
-        <div className="dash-header-left">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <h1 className="dash-title" style={{ margin: 0 }}>Security & User Activity Tracker</h1>
-            <span className="pill-soft-indigo" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <ShieldAlert size={12} /> Super Admin Live Audit
+      {/* Tech SOC Command Header */}
+      <header className="sec-tech-header">
+        <div className="sec-tech-title-block">
+          <div className="sec-tech-eyebrow">
+            <span className="sec-tech-chip">
+              <ShieldAlert size={12} /> SOC TELEMETRY · LIVE AUDIT
+            </span>
+            <span className="sec-tech-chip sec-tech-chip-cyan">
+              ENGINE: ACTIVE · 401/403 + MUTATIONS + ROUTE TRACKING
             </span>
           </div>
-          <p className="dash-subtitle" style={{ marginTop: 4 }}>
-            Track every Employee & Client action, live active page, personal profile, and exact date/time timeline
+          <h1>Security &amp; User Activity Command Center</h1>
+          <p>
+            Real-time security violation monitoring, employee &amp; client behavioral audit, live active screen, and exact date/time timeline
           </p>
         </div>
 
-        <div className="dash-header-actions" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+        <div className="sec-tech-actions">
           <button
             type="button"
-            className={`btn-dash-action ${liveRefresh ? 'is-live-on' : ''}`}
+            className={`sec-tech-btn ${liveRefresh ? 'is-live-on' : ''}`}
             onClick={() => setLiveRefresh((v) => !v)}
             title="Auto-refresh every 15 seconds"
           >
             <Radio size={14} className={liveRefresh ? 'pulse-dot' : ''} />
-            <span>{liveRefresh ? 'Live (15s)' : 'Live Off'}</span>
+            <span>{liveRefresh ? 'LIVE STREAM · 15S' : 'STREAM PAUSED'}</span>
           </button>
           <button
             type="button"
-            className="btn-dash-action"
+            className="sec-tech-btn"
             onClick={() => {
               loadUsers()
               loadEvents()
@@ -316,7 +328,7 @@ export default function SecurityLogs({ collapsed }) {
             disabled={loadingEvents}
           >
             <RefreshCw size={14} className={loadingEvents ? 'spin' : ''} />
-            <span>Refresh</span>
+            <span>SYNC TELEMETRY</span>
           </button>
         </div>
       </header>
@@ -384,7 +396,11 @@ export default function SecurityLogs({ collapsed }) {
         </div>
       </section>
 
-      {error && <div className="security-error" style={{ marginBottom: 16 }}>{error}</div>}
+      {(usersError || eventsError) && (
+        <div className="security-error" style={{ marginBottom: 16 }}>
+          {usersError || eventsError}
+        </div>
+      )}
 
       {/* Main Split Workspace: Left Person Directory + Right Person Profile & Timeline */}
       <div className="sec-split-layout">
@@ -585,11 +601,12 @@ export default function SecurityLogs({ collapsed }) {
 
               <div className="sec-status-pills">
                 {[
-                  { id: 'all', label: 'All Actions' },
-                  { id: 'visits', label: 'Page Visits' },
+                  { id: 'all', label: 'All Telemetry' },
+                  { id: 'security', label: 'Security Alerts' },
+                  { id: 'failed', label: 'Failed / 4xx' },
                   { id: 'login', label: 'Logins' },
+                  { id: 'visits', label: 'Page Visits' },
                   { id: 'success', label: 'Success' },
-                  { id: 'failed', label: 'Failed' },
                 ].map((s) => (
                   <button
                     key={s.id}
