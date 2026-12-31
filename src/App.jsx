@@ -1,5 +1,5 @@
-import React, { useContext, useEffect, useState } from 'react'
-import { Routes, Route, Outlet } from 'react-router-dom'
+import React, { useContext, useEffect, useRef, useState } from 'react'
+import { Routes, Route, Outlet, useLocation } from 'react-router-dom'
 import Dashboard from './pages/Dashboard'
 import Clients from './pages/Clients'
 import ClientsConnections from './pages/ClientsConnections'
@@ -15,6 +15,7 @@ import RequireAuth from './components/RequireAuth'
 import auth from './utils/auth'
 import { AuthContext, AuthProvider } from './context/AuthProvider'
 import { UploadQueueProvider } from './context/UploadQueueProvider'
+import { authFetch } from './utils/api'
 import Sidebar from './components/Sidebar'
 import ClientDashboard from './pages/ClientDashboard'
 import MyWork from './pages/MyWork'
@@ -45,6 +46,74 @@ import AceOsSamplePage from './pages/AceOsSamplePage'
 import SettingsIntegrationsPage from './pages/SettingsIntegrationsPage'
 import AppUpdatesPage from './pages/AppUpdatesPage'
 import { ACE_OS_SECTIONS } from './config/aceOsMenu'
+
+const ROUTE_PAGE_NAMES = {
+  '/': 'Dashboard',
+  '/ace/my-work': 'My Work',
+  '/ace/done-today': 'Done Today',
+  '/ace/escalations': 'Escalations',
+  '/ace/whatsapp-inbox': 'WhatsApp Inbox',
+  '/ace/suggestions': 'Suggestions',
+  '/ace/client-leads-crm': 'Client Leads CRM',
+  '/ace/files-drive': 'Files & Google Drive',
+  '/ace/sales-pipeline': 'Sales Pipeline',
+  '/ace/calls-followups': 'Calls & Follow-ups',
+  '/ace/proposals': 'Proposals',
+  '/ace/sales-leads-team': 'Sales Leads Team',
+  '/ace/founder-portal': 'Founder Portal',
+  '/ace/hr-attendance': 'HR & Attendance',
+  '/ace/mark-attendance': 'Mark Attendance',
+  '/ace/department-boards': 'Department Boards',
+  '/ace/content-calendar': 'Content Calendar',
+  '/clients': 'Clients',
+  '/clients-connections': 'Clients Connections',
+  '/campaigns': 'Campaigns',
+  '/approvals': 'Approvals',
+  '/worklogs': 'Task Builder',
+  '/analytics': 'Analytics',
+  '/meetings': 'Meetings',
+  '/messages': 'Team Chat & Messages',
+  '/onboarding': 'Onboarding',
+  '/users': 'Users & Team',
+  '/security': 'Security & Activity Logs',
+  '/access-level': 'Access & Permissions',
+  '/integrations': 'Integrations Hub',
+  '/settings': 'Settings',
+  '/app-updates': 'App Updates',
+}
+
+function resolvePageName(pathname) {
+  if (ROUTE_PAGE_NAMES[pathname]) return ROUTE_PAGE_NAMES[pathname]
+  if (pathname.startsWith('/clients/')) return 'Client Workspace'
+  const clean = pathname.replace(/^\/ace\//, '/').replace(/^\/+/, '')
+  if (!clean) return 'Dashboard'
+  return clean
+    .split(/[/-]/)
+    .filter(Boolean)
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ')
+}
+
+function RouteActivityTracker({ activeUser }) {
+  const location = useLocation()
+  const lastSentRef = useRef({ path: '', ts: 0 })
+
+  useEffect(() => {
+    if (!activeUser?.id) return
+    const path = location.pathname || '/'
+    const now = Date.now()
+    if (lastSentRef.current.path === path && now - lastSentRef.current.ts < 30000) return
+    lastSentRef.current = { path, ts: now }
+    const pageName = resolvePageName(path)
+    authFetch('/api/security/track-visit', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path, pageName }),
+    }).catch(() => {})
+  }, [location.pathname, activeUser?.id])
+
+  return null
+}
 
 export default function App(){
   const [collapsed, setCollapsed] = useState(true)
@@ -91,6 +160,7 @@ export default function App(){
             {/* ✦ Omnipresent Ask Ace AI Copilot (hidden for client portal users) */}
             {!isClientUser && <ClaudeCopilotDrawer />}
             <NotificationPoller />
+            <RouteActivityTracker activeUser={activeUser} />
           </div>
         }>
           <Route path="/" element={<RequireAuth><Dashboard collapsed={collapsed} onToggle={() => setCollapsed(s => !s)} /></RequireAuth>} />

@@ -1,38 +1,57 @@
-import React, { useEffect, useMemo, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ShieldAlert,
-  Lock,
   RefreshCw,
-  Sparkles,
   CheckCircle2,
   AlertTriangle,
   Users,
-  X,
   Activity,
-  UserCheck
+  Search,
+  Clock,
+  Calendar,
+  User,
+  Briefcase,
+  Mail,
+  Phone,
+  Globe,
+  Eye,
+  ChevronDown,
+  ChevronRight,
+  Radio,
+  ArrowLeft
 } from 'lucide-react'
 import { authFetch } from '../utils/api'
 import MetricsChart from '../components/MetricsChart'
 import './security-logs.css'
 import '../components/dashboard.css'
 
-function formatDate(value) {
+function formatDateTime(value) {
   if (!value) return '-'
   try {
-    return new Date(value).toLocaleString()
-  } catch (e) {
-    return value
+    return new Date(value).toLocaleString(undefined, {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    })
+  } catch {
+    return String(value)
   }
 }
 
-function userLabel(user) {
-  if (!user) return 'System / Anonymous'
-  return user.username || user.email || user._id || 'User'
-}
-
-function userKey(user) {
-  return user?._id || user?.email || 'system'
+function formatRelative(value) {
+  if (!value) return 'Never'
+  const diffMs = Date.now() - new Date(value).getTime()
+  if (Number.isNaN(diffMs) || diffMs < 0) return 'Just now'
+  const mins = Math.floor(diffMs / 60000)
+  if (mins < 1) return 'Just now'
+  if (mins < 60) return `${mins}m ago`
+  const hrs = Math.floor(mins / 60)
+  if (hrs < 24) return `${hrs}h ago`
+  const days = Math.floor(hrs / 24)
+  return `${days}d ago`
 }
 
 function shortDate(value) {
@@ -40,241 +59,283 @@ function shortDate(value) {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
 }
 
-function buildUserGroups(events) {
-  const groups = new Map()
-
-  events.forEach(event => {
-    const key = userKey(event.userId)
-    const existing = groups.get(key) || {
-      key,
-      user: event.userId,
-      total: 0,
-      success: 0,
-      failed: 0,
-      logins: 0,
-      lastEventAt: null,
-      recentEvents: []
-    }
-
-    existing.total += 1
-    if (event.success) existing.success += 1
-    else existing.failed += 1
-    if (event.action === 'auth.login') existing.logins += 1
-    if (!existing.lastEventAt || new Date(event.createdAt) > new Date(existing.lastEventAt)) {
-      existing.lastEventAt = event.createdAt
-    }
-    existing.recentEvents.push(event)
-    groups.set(key, existing)
-  })
-
-  return Array.from(groups.values())
-    .map(group => ({
-      ...group,
-      recentEvents: group.recentEvents.slice(0, 3),
-      successRate: group.total ? Math.round((group.success / group.total) * 100) : 0
-    }))
-    .sort((a, b) => b.total - a.total)
+function toLocalInputValue(date) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
 }
 
-function buildPerformanceData(events) {
-  const days = []
-  const today = new Date()
-
-  for (let i = 6; i >= 0; i -= 1) {
-    const date = new Date(today)
-    date.setHours(0, 0, 0, 0)
-    date.setDate(date.getDate() - i)
-    days.push({
-      key: date.toISOString().slice(0, 10),
-      label: shortDate(date),
-      total: 0,
-      failed: 0
-    })
-  }
-
-  const lookup = new Map(days.map(day => [day.key, day]))
-  events.forEach(event => {
-    if (!event.createdAt) return
-    const key = new Date(event.createdAt).toISOString().slice(0, 10)
-    const day = lookup.get(key)
-    if (!day) return
-    day.total += 1
-    if (!event.success) day.failed += 1
-  })
-
-  return {
-    labels: days.map(day => day.label),
-    datasets: [
-      {
-        label: 'Total Events',
-        data: days.map(day => day.total),
-        borderColor: '#0284c7',
-        backgroundColor: 'rgba(2, 132, 199, 0.12)',
-        borderWidth: 2,
-        tension: 0.35,
-        fill: true,
-        pointRadius: 3
-      },
-      {
-        label: 'Security Failures',
-        data: days.map(day => day.failed),
-        borderColor: '#ef4444',
-        backgroundColor: 'rgba(239, 68, 68, 0.1)',
-        borderWidth: 2,
-        tension: 0.35,
-        fill: true,
-        pointRadius: 3
-      }
-    ]
-  }
+function userDisplayName(u) {
+  if (!u) return 'System / Anonymous'
+  return u.full_name || u.name || u.username || u.email || `User #${u.id}`
 }
 
-function visibleSecurityEvents(items) {
-  return items.filter(event => event.action !== 'auth.refresh')
+function initialsOf(name) {
+  const parts = String(name || 'U').trim().split(/\s+/).filter(Boolean)
+  if (parts.length >= 2) return `${parts[0][0]}${parts[1][0]}`.toUpperCase()
+  return String(name || 'U').slice(0, 2).toUpperCase()
+}
+
+function cleanRoleLabel(role) {
+  if (!role) return 'User'
+  return String(role)
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+function formatEventSummary(event) {
+  if (event.summary) return event.summary
+  if (event.details?.summary) return event.details.summary
+  if (event.action === 'auth.login') return 'Signed into Ace OS'
+  if (event.action === 'auth.login_failed') return 'Failed login attempt'
+  if (event.method && event.path) return `${event.method} ${event.path}`
+  return event.action || 'Activity recorded'
 }
 
 export default function SecurityLogs({ collapsed }) {
-  const navigate = useNavigate()
+  const [users, setUsers] = useState([])
   const [events, setEvents] = useState([])
-  const [loading, setLoading] = useState(true)
-  const [refreshing, setRefreshing] = useState(false)
+  const [loadingUsers, setLoadingUsers] = useState(true)
+  const [loadingEvents, setLoadingEvents] = useState(true)
   const [error, setError] = useState('')
-  const [filter, setFilter] = useState('all')
-  const [selectedUser, setSelectedUser] = useState(null)
-  const [selectedUserEvents, setSelectedUserEvents] = useState([])
-  const [userLoading, setUserLoading] = useState(false)
-  const [userError, setUserError] = useState('')
 
-  async function loadEvents() {
-    setLoading(true)
-    setError('')
-    try {
-      const params = new URLSearchParams({ limit: '200' })
-      if (filter === 'failed') params.set('success', 'false')
-      if (filter === 'login') params.set('action', 'auth.login')
-      if (filter === 'failed-login') params.set('action', 'auth.login_failed')
+  // Directory filters
+  const [userTypeTab, setUserTypeTab] = useState('all') // 'all' | 'employee' | 'client'
+  const [personSearch, setPersonSearch] = useState('')
+  const [selectedUserId, setSelectedUserId] = useState(null)
 
-      const res = await authFetch(`/api/security/events?${params.toString()}`)
-      if (!res.ok) {
-        const text = await res.text()
-        throw new Error(text || 'Failed to load security logs')
-      }
-      const data = await res.json()
-      setEvents(visibleSecurityEvents(data))
-    } catch (err) {
-      setError(err.message || 'Failed to load security logs')
-    } finally {
-      setLoading(false)
-      setRefreshing(false)
+  // Timeline / event filters
+  const [datePreset, setDatePreset] = useState('all') // 'today' | 'yesterday' | '24h' | '7d' | 'all' | 'custom'
+  const [fromDt, setFromDt] = useState('')
+  const [toDt, setToDt] = useState('')
+  const [statusFilter, setStatusFilter] = useState('all') // 'all' | 'success' | 'failed' | 'login' | 'visits'
+  const [eventSearch, setEventSearch] = useState('')
+  const [expandedEventId, setExpandedEventId] = useState(null)
+  const [liveRefresh, setLiveRefresh] = useState(true)
+
+  const applyDatePreset = (preset) => {
+    setDatePreset(preset)
+    const now = new Date()
+    if (preset === 'all') {
+      setFromDt('')
+      setToDt('')
+      return
+    }
+    if (preset === 'today') {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0)
+      setFromDt(toLocalInputValue(start))
+      setToDt(toLocalInputValue(now))
+      return
+    }
+    if (preset === 'yesterday') {
+      const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 0, 0, 0)
+      const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1, 23, 59, 59)
+      setFromDt(toLocalInputValue(start))
+      setToDt(toLocalInputValue(end))
+      return
+    }
+    if (preset === '24h') {
+      const start = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+      setFromDt(toLocalInputValue(start))
+      setToDt(toLocalInputValue(now))
+      return
+    }
+    if (preset === '7d') {
+      const start = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000)
+      setFromDt(toLocalInputValue(start))
+      setToDt(toLocalInputValue(now))
     }
   }
+
+  const loadUsers = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoadingUsers(true)
+    try {
+      const res = await authFetch('/api/security/users-activity')
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.message || 'Unable to load user directory')
+      setUsers(Array.isArray(data.users) ? data.users : [])
+    } catch (err) {
+      if (!silent) setError(err.message || 'Unable to load users')
+    } finally {
+      if (!silent) setLoadingUsers(false)
+    }
+  }, [])
+
+  const loadEvents = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoadingEvents(true)
+    if (!silent) setError('')
+    try {
+      const params = new URLSearchParams()
+      params.set('limit', '500')
+      if (selectedUserId) params.set('userId', String(selectedUserId))
+      if (!selectedUserId && userTypeTab !== 'all') params.set('userType', userTypeTab)
+      if (statusFilter === 'success') params.set('success', '1')
+      if (statusFilter === 'failed') params.set('success', '0')
+      if (statusFilter === 'login') params.set('resource', 'auth')
+      if (statusFilter === 'visits') params.set('action', 'page.visit')
+      if (fromDt) {
+        const d = new Date(fromDt)
+        if (!Number.isNaN(d.getTime())) params.set('from', d.toISOString())
+      }
+      if (toDt) {
+        const d = new Date(toDt)
+        if (!Number.isNaN(d.getTime())) params.set('to', d.toISOString())
+      }
+      if (eventSearch.trim()) params.set('search', eventSearch.trim())
+
+      const res = await authFetch(`/api/security/events?${params.toString()}`)
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.message || 'Unable to load activity logs')
+      setEvents(Array.isArray(data.events) ? data.events : [])
+    } catch (err) {
+      if (!silent) setError(err.message || 'Unable to load activity logs')
+      if (!silent) setEvents([])
+    } finally {
+      if (!silent) setLoadingEvents(false)
+    }
+  }, [selectedUserId, userTypeTab, statusFilter, fromDt, toDt, eventSearch])
+
+  useEffect(() => {
+    loadUsers()
+  }, [loadUsers])
 
   useEffect(() => {
     loadEvents()
-  }, [filter])
+  }, [loadEvents])
 
-  const handleRefresh = async () => {
-    setRefreshing(true)
-    await loadEvents()
-  }
+  useEffect(() => {
+    if (!liveRefresh) return undefined
+    const timer = setInterval(() => {
+      loadUsers({ silent: true })
+      loadEvents({ silent: true })
+    }, 15000)
+    return () => clearInterval(timer)
+  }, [liveRefresh, loadUsers, loadEvents])
 
-  const userGroups = useMemo(() => buildUserGroups(events), [events])
-  const performanceData = useMemo(() => buildPerformanceData(events), [events])
+  const filteredUsers = useMemo(() => {
+    const q = personSearch.trim().toLowerCase()
+    return users.filter((u) => {
+      if (userTypeTab !== 'all' && u.accountType !== userTypeTab) return false
+      if (!q) return true
+      const hay = [
+        u.name,
+        u.full_name,
+        u.username,
+        u.email,
+        u.phone,
+        u.department,
+        u.designation,
+        u.role,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase()
+      return hay.includes(q)
+    })
+  }, [users, userTypeTab, personSearch])
+
+  const selectedUser = useMemo(
+    () => users.find((u) => Number(u.id) === Number(selectedUserId)) || null,
+    [users, selectedUserId]
+  )
 
   const totalEvents = events.length
-  const successEvents = events.filter(e => e.success).length
-  const failedEvents = events.filter(e => !e.success).length
-  const successRate = totalEvents ? Math.round((successEvents / totalEvents) * 100) : 100
+  const successEvents = events.filter((e) => Number(e.success) === 1).length
+  const failedEvents = events.filter((e) => Number(e.success) === 0).length
+  const onlineCount = users.filter((u) => u.isOnline).length
 
-  async function openUserDetails(user) {
-    if (!user?._id) return
-    setSelectedUser(user)
-    setSelectedUserEvents([])
-    setUserError('')
-    setUserLoading(true)
-
-    try {
-      const [userRes, eventsRes] = await Promise.all([
-        authFetch(`/api/users/${user._id}`),
-        authFetch(`/api/security/events?userId=${user._id}&limit=500`)
-      ])
-
-      if (!userRes.ok) {
-        const text = await userRes.text()
-        throw new Error(text || 'Failed to load user details')
-      }
-      if (!eventsRes.ok) {
-        const text = await eventsRes.text()
-        throw new Error(text || 'Failed to load user events')
-      }
-
-      setSelectedUser(await userRes.json())
-      const events = await eventsRes.json()
-      setSelectedUserEvents(visibleSecurityEvents(events))
-    } catch (err) {
-      setUserError(err.message || 'Failed to load user activity')
-    } finally {
-      setUserLoading(false)
+  const performanceData = useMemo(() => {
+    const days = new Map()
+    const today = new Date()
+    for (let i = 6; i >= 0; i -= 1) {
+      const date = new Date(today)
+      date.setDate(today.getDate() - i)
+      const label = shortDate(date)
+      days.set(label, { ok: 0, fail: 0 })
     }
-  }
-
-  function closeUserDetails() {
-    setSelectedUser(null)
-    setSelectedUserEvents([])
-    setUserError('')
-  }
+    events.forEach((event) => {
+      const label = shortDate(event.created_at)
+      if (days.has(label)) {
+        const entry = days.get(label)
+        if (Number(event.success) === 1) entry.ok += 1
+        else entry.fail += 1
+      }
+    })
+    const labels = Array.from(days.keys())
+    return {
+      labels,
+      datasets: [
+        {
+          label: 'Authorized Actions',
+          data: labels.map((l) => days.get(l).ok),
+          borderColor: '#10b981',
+          backgroundColor: 'rgba(16, 185, 129, 0.14)',
+        },
+        {
+          label: 'Failed / Violations',
+          data: labels.map((l) => days.get(l).fail),
+          borderColor: '#ef4444',
+          backgroundColor: 'rgba(239, 68, 68, 0.16)',
+        },
+      ],
+    }
+  }, [events])
 
   return (
     <div className={`security-page ${collapsed ? 'collapsed-main' : ''}`}>
-      {/* 1. Modern Page Header */}
-      <header className="page-header-v2">
-        <div className="page-header-left">
-          <div className="page-title-row">
-            <h1>Security Audit & Access Logs</h1>
-            <span className="page-count-badge">SUPERADMIN CONSOLE</span>
+      {/* Header */}
+      <header className="dash-header" style={{ marginBottom: 20 }}>
+        <div className="dash-header-left">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <h1 className="dash-title" style={{ margin: 0 }}>Security & User Activity Tracker</h1>
+            <span className="pill-soft-indigo" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <ShieldAlert size={12} /> Super Admin Live Audit
+            </span>
           </div>
-          <p className="page-subtitle">
-            Cryptographic audit trail for authentication events, protected actions, and API permission failures
+          <p className="dash-subtitle" style={{ marginTop: 4 }}>
+            Track every Employee & Client action, live active page, personal profile, and exact date/time timeline
           </p>
         </div>
 
-        <div className="page-header-actions">
+        <div className="dash-header-actions" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button
             type="button"
-            className="btn-dash-action"
-            onClick={() => window.dispatchEvent(new CustomEvent('ace-ai:open'))}
-            title="Ask Ace AI to analyze security telemetry"
+            className={`btn-dash-action ${liveRefresh ? 'is-live-on' : ''}`}
+            onClick={() => setLiveRefresh((v) => !v)}
+            title="Auto-refresh every 15 seconds"
           >
-            <Sparkles size={15} strokeWidth={2.4} color="#f59e0b" />
-            <span>✦ Ask Ace AI</span>
+            <Radio size={14} className={liveRefresh ? 'pulse-dot' : ''} />
+            <span>{liveRefresh ? 'Live (15s)' : 'Live Off'}</span>
           </button>
-
           <button
             type="button"
             className="btn-dash-action"
-            onClick={handleRefresh}
-            disabled={refreshing}
-            title="Refresh security telemetry"
+            onClick={() => {
+              loadUsers()
+              loadEvents()
+            }}
+            disabled={loadingEvents}
           >
-            <RefreshCw size={14} className={refreshing ? 'spin-icon' : ''} />
+            <RefreshCw size={14} className={loadingEvents ? 'spin' : ''} />
             <span>Refresh</span>
           </button>
         </div>
       </header>
 
-      {/* 2. Top Executive KPI Ribbon */}
-      <section className="dash-kpi-ribbon" style={{ marginBottom: 24 }}>
+      {/* KPI Ribbon */}
+      <section className="dash-kpi-ribbon" style={{ marginBottom: 20 }}>
         <div className="kpi-card card-indigo">
           <div className="kpi-icon-wrap icon-indigo">
             <Activity size={22} strokeWidth={2.2} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Recorded Events</span>
+            <span className="kpi-label">{selectedUser ? 'User Events (Filtered)' : 'Recorded Events'}</span>
             <div className="kpi-number-row">
               <span className="kpi-number">{totalEvents}</span>
-              <span className="kpi-sub-badge badge-active">{successRate}% Verified</span>
+              <span className="kpi-sub-badge badge-active">
+                {totalEvents ? Math.round((successEvents / totalEvents) * 100) : 100}% OK
+              </span>
             </div>
-            <span className="kpi-footer-note">Telemetry ingested in audit buffer</span>
+            <span className="kpi-footer-note">Actions, logins & page visits</span>
           </div>
         </div>
 
@@ -283,12 +344,12 @@ export default function SecurityLogs({ collapsed }) {
             <CheckCircle2 size={22} strokeWidth={2.2} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Authorized Access</span>
+            <span className="kpi-label">Successful Actions</span>
             <div className="kpi-number-row">
               <span className="kpi-number">{successEvents}</span>
-              <span className="kpi-sub-badge badge-emerald">Allowed</span>
+              <span className="kpi-sub-badge badge-emerald">Verified</span>
             </div>
-            <span className="kpi-footer-note">Passed permission verification</span>
+            <span className="kpi-footer-note">Completed without error</span>
           </div>
         </div>
 
@@ -297,16 +358,14 @@ export default function SecurityLogs({ collapsed }) {
             <AlertTriangle size={22} strokeWidth={2.2} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Security Violations</span>
+            <span className="kpi-label">Failed / Violations</span>
             <div className="kpi-number-row">
               <span className="kpi-number">{failedEvents}</span>
-              {failedEvents > 0 ? (
-                <span className="kpi-sub-badge badge-danger">Investigate</span>
-              ) : (
-                <span className="kpi-sub-badge badge-success">0 Breaches</span>
-              )}
+              <span className={`kpi-sub-badge ${failedEvents > 0 ? 'badge-danger' : 'badge-success'}`}>
+                {failedEvents > 0 ? 'Review' : 'Clean'}
+              </span>
             </div>
-            <span className="kpi-footer-note">Failed logins and 401/403 rejections</span>
+            <span className="kpi-footer-note">Failed logins & 4xx/5xx blocks</span>
           </div>
         </div>
 
@@ -315,313 +374,368 @@ export default function SecurityLogs({ collapsed }) {
             <Users size={22} strokeWidth={2.2} />
           </div>
           <div className="kpi-content">
-            <span className="kpi-label">Monitored Identities</span>
+            <span className="kpi-label">Tracked Identities</span>
             <div className="kpi-number-row">
-              <span className="kpi-number">{userGroups.length}</span>
-              <span className="kpi-sub-badge badge-purple">Active Principals</span>
+              <span className="kpi-number">{users.length}</span>
+              <span className="kpi-sub-badge badge-purple">{onlineCount} Online Now</span>
             </div>
-            <span className="kpi-footer-note">User and service accounts traced</span>
+            <span className="kpi-footer-note">Employees & Clients monitored</span>
           </div>
         </div>
       </section>
 
-      {/* 3. Filter Toolbar */}
-      <div className="clients-filter-bar">
-        <div className="clients-status-tabs">
-          <button
-            type="button"
-            className={`filter-pill ${filter === 'all' ? 'active' : ''}`}
-            onClick={() => setFilter('all')}
-          >
-            <span>All Telemetry</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-pill ${filter === 'failed' ? 'active' : ''}`}
-            onClick={() => setFilter('failed')}
-          >
-            <span>Failed Events</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-pill ${filter === 'login' ? 'active' : ''}`}
-            onClick={() => setFilter('login')}
-          >
-            <span>All Logins</span>
-          </button>
-          <button
-            type="button"
-            className={`filter-pill ${filter === 'failed-login' ? 'active' : ''}`}
-            onClick={() => setFilter('failed-login')}
-          >
-            <span>Failed Logins</span>
-          </button>
-        </div>
-      </div>
+      {error && <div className="security-error" style={{ marginBottom: 16 }}>{error}</div>}
 
-      {error && <div className="security-error">{error}</div>}
-
-      {loading && (
-        <div className="dash-loading-card" style={{ padding: '60px 20px' }}>
-          <div className="dash-spinner"></div>
-          <p>Querying security log buffer...</p>
-        </div>
-      )}
-
-      {!loading && !events.length && !error && (
-        <div className="empty-sub-state" style={{ padding: '60px 20px', background: 'var(--panel)', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border)' }}>
-          <CheckCircle2 size={36} color="#10b981" />
-          <h4>No security incidents found</h4>
-          <p>The audit pipeline reports zero warnings or failed requests for this criteria.</p>
-        </div>
-      )}
-
-      {!loading && events.length > 0 && (
-        <>
-          <section className="security-overview">
-            <div className="security-user-cards">
-              <div className="security-section-title">
-                <h4>Principal Security Cards</h4>
-                <span className="pill-count">{userGroups.length} users</span>
-              </div>
-
-              <div className="security-card-grid">
-                {userGroups.map(group => (
-                  <article className="security-user-card" key={group.key}>
-                    <div className="security-card-head">
-                      <div>
-                        <h3>{userLabel(group.user)}</h3>
-                        <p>{group.user?.email || 'System or anonymous activity'}</p>
-                      </div>
-                      {group.user?._id && (
-                        <button
-                          type="button"
-                          className="btn-dash-action"
-                          style={{ padding: '4px 10px', fontSize: 11 }}
-                          onClick={() => openUserDetails(group.user)}
-                        >
-                          Audit Details
-                        </button>
-                      )}
-                    </div>
-
-                    <div className="security-card-metrics">
-                      <div>
-                        <span>Total</span>
-                        <strong>{group.total}</strong>
-                      </div>
-                      <div>
-                        <span>Success</span>
-                        <strong>{group.successRate}%</strong>
-                      </div>
-                      <div>
-                        <span>Failed</span>
-                        <strong style={{ color: group.failed > 0 ? '#ef4444' : 'inherit' }}>{group.failed}</strong>
-                      </div>
-                      <div>
-                        <span>Logins</span>
-                        <strong>{group.logins}</strong>
-                      </div>
-                    </div>
-
-                    <div className="security-card-progress" aria-label={`${group.successRate}% successful events`}>
-                      <span style={{ width: `${group.successRate}%` }} />
-                    </div>
-
-                    <div className="security-card-events">
-                      <span>Recent audit entries</span>
-                      {group.recentEvents.map(event => (
-                        <div key={event._id}>
-                          <strong>{event.action}</strong>
-                          <em>{formatDate(event.createdAt)}</em>
-                        </div>
-                      ))}
-                    </div>
-                  </article>
-                ))}
-              </div>
-            </div>
-
-            <aside className="security-performance">
-              <div className="security-section-title">
-                <h4>7-Day Threat & Event Timeline</h4>
-                <span className="card-badge-soft">Activity Stream</span>
-              </div>
-              <div className="security-chart">
-                <MetricsChart labels={performanceData.labels} datasets={performanceData.datasets} />
-              </div>
-            </aside>
-          </section>
-
-          <div className="security-section-title security-table-title">
-            <h4>Live Security Event Stream</h4>
-            <span className="pill-count">{events.length} records</span>
-          </div>
-
-          <div className="security-table-wrap">
-            <table className="security-table">
-              <thead>
-                <tr>
-                  <th>Timestamp</th>
-                  <th>Action</th>
-                  <th>Identity</th>
-                  <th>Status</th>
-                  <th>Route / Endpoint</th>
-                  <th>IP Address</th>
-                </tr>
-              </thead>
-              <tbody>
-                {events.map(event => (
-                  <tr key={event._id}>
-                    <td>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12 }}>{formatDate(event.createdAt)}</span>
-                    </td>
-                    <td>
-                      <span className="security-action">{event.action}</span>
-                      {event.resource && <span className="security-resource">{event.resource}</span>}
-                    </td>
-                    <td>
-                      {event.userId?._id ? (
-                        <button
-                          type="button"
-                          className="btn-dash-action"
-                          style={{ padding: '2px 8px', fontSize: 11.5 }}
-                          onClick={() => openUserDetails(event.userId)}
-                        >
-                          {userLabel(event.userId)}
-                        </button>
-                      ) : (
-                        <span style={{ color: 'var(--muted)', fontSize: 12 }}>{userLabel(event.userId)}</span>
-                      )}
-                    </td>
-                    <td>
-                      <span className={event.success ? 'status-ok' : 'status-fail'}>
-                        {event.success ? 'Success' : 'Failed'} {event.statusCode ? `(${event.statusCode})` : ''}
-                      </span>
-                    </td>
-                    <td className="security-path">
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>{event.method || ''} {event.path || ''}</span>
-                    </td>
-                    <td>
-                      <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5 }}>{event.ip || '-'}</span>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </>
-      )}
-
-      {selectedUser && (
-        <div className="security-drawer-backdrop" onClick={closeUserDetails}>
-          <aside className="security-drawer" onClick={e => e.stopPropagation()}>
-            <div className="security-drawer-header">
-              <div>
-                <h3>{userLabel(selectedUser)}</h3>
-                <p>{selectedUser.email || 'No email available'}</p>
-              </div>
+      {/* Main Split Workspace: Left Person Directory + Right Person Profile & Timeline */}
+      <div className="sec-split-layout">
+        {/* LEFT: Person Directory */}
+        <aside className="sec-directory-panel">
+          <div className="sec-directory-head">
+            <h4>People ({filteredUsers.length})</h4>
+            {selectedUserId && (
               <button
                 type="button"
-                className="btn-close-quick"
-                onClick={closeUserDetails}
-                aria-label="Close user details"
+                className="sec-link-btn"
+                onClick={() => setSelectedUserId(null)}
               >
-                <X size={18} />
+                <ArrowLeft size={12} /> All Users
               </button>
+            )}
+          </div>
+
+          <div className="sec-type-tabs">
+            {[
+              { id: 'all', label: 'All' },
+              { id: 'employee', label: 'Employees' },
+              { id: 'client', label: 'Clients' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                className={`sec-type-tab ${userTypeTab === tab.id ? 'active' : ''}`}
+                onClick={() => setUserTypeTab(tab.id)}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="sec-search-box">
+            <Search size={14} />
+            <input
+              type="text"
+              value={personSearch}
+              onChange={(e) => setPersonSearch(e.target.value)}
+              placeholder="Search name, email, dept..."
+            />
+          </div>
+
+          <div className="sec-person-list">
+            <button
+              type="button"
+              className={`sec-person-item ${!selectedUserId ? 'active' : ''}`}
+              onClick={() => setSelectedUserId(null)}
+            >
+              <div className="sec-avatar sec-avatar-all">ALL</div>
+              <div className="sec-person-meta">
+                <strong>All Employees & Clients</strong>
+                <span>Global live activity stream</span>
+              </div>
+            </button>
+
+            {loadingUsers && users.length === 0 && (
+              <div className="sec-muted-note">Loading directory...</div>
+            )}
+
+            {filteredUsers.map((u) => {
+              const isSelected = Number(selectedUserId) === Number(u.id)
+              const name = userDisplayName(u)
+              return (
+                <button
+                  key={u.id}
+                  type="button"
+                  className={`sec-person-item ${isSelected ? 'active' : ''}`}
+                  onClick={() => setSelectedUserId(u.id)}
+                >
+                  <div className="sec-avatar-wrap">
+                    <div className={`sec-avatar ${u.accountType === 'client' ? 'is-client' : ''}`}>
+                      {initialsOf(name)}
+                    </div>
+                    <span
+                      className={`sec-status-dot ${u.isOnline ? 'online' : u.isRecentlyActive ? 'recent' : 'offline'}`}
+                      title={u.isOnline ? 'Online now' : u.isRecentlyActive ? 'Recently active' : 'Offline'}
+                    />
+                  </div>
+                  <div className="sec-person-meta">
+                    <div className="sec-person-top">
+                      <strong>{name}</strong>
+                      <span className={`sec-role-pill ${u.accountType === 'client' ? 'client' : 'emp'}`}>
+                        {u.accountType === 'client' ? 'Client' : cleanRoleLabel(u.role)}
+                      </span>
+                    </div>
+                    <span className="sec-person-sub">
+                      {u.isOnline && u.currentPage
+                        ? `Live: ${u.currentPage}`
+                        : u.department || u.email || 'No department'}
+                    </span>
+                    <span className="sec-person-stats">
+                      {u.total_events} actions · Last seen {formatRelative(u.last_seen_at)}
+                    </span>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </aside>
+
+        {/* RIGHT: Person Personal Details + Smart Date/Time Filters + Activity Timeline */}
+        <section className="sec-main-panel">
+          {/* Selected Person Personal Details Card */}
+          {selectedUser && (
+            <div className="sec-profile-card">
+              <div className="sec-profile-top">
+                <div className="sec-profile-identity">
+                  <div className={`sec-avatar sec-avatar-lg ${selectedUser.accountType === 'client' ? 'is-client' : ''}`}>
+                    {initialsOf(userDisplayName(selectedUser))}
+                  </div>
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <h2>{userDisplayName(selectedUser)}</h2>
+                      <span className={`sec-live-badge ${selectedUser.isOnline ? 'online' : selectedUser.isRecentlyActive ? 'recent' : 'offline'}`}>
+                        {selectedUser.isOnline ? 'Online Now' : selectedUser.isRecentlyActive ? 'Recently Active' : 'Offline'}
+                      </span>
+                      <span className={`sec-role-pill ${selectedUser.accountType === 'client' ? 'client' : 'emp'}`}>
+                        {selectedUser.accountType === 'client' ? 'Client Account' : cleanRoleLabel(selectedUser.role)}
+                      </span>
+                    </div>
+                    <p className="sec-live-activity-line">
+                      <Eye size={13} />
+                      <span>
+                        {selectedUser.currentPage || selectedUser.currentAction
+                          ? `Currently on: ${selectedUser.currentPage || 'Workspace'}${selectedUser.currentAction ? ` — ${selectedUser.currentAction}` : ''}`
+                          : `Last seen ${formatRelative(selectedUser.last_seen_at)} (${formatDateTime(selectedUser.last_seen_at)})`}
+                      </span>
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="sec-profile-grid">
+                <div>
+                  <span><User size={12} /> Username</span>
+                  <strong>{selectedUser.username || '-'}</strong>
+                </div>
+                <div>
+                  <span><Mail size={12} /> Email</span>
+                  <strong>{selectedUser.email || '-'}</strong>
+                </div>
+                <div>
+                  <span><Phone size={12} /> Mobile</span>
+                  <strong>{selectedUser.phone || '-'}</strong>
+                </div>
+                <div>
+                  <span><Briefcase size={12} /> Department / Role</span>
+                  <strong>
+                    {selectedUser.department || '—'} ({cleanRoleLabel(selectedUser.role)})
+                  </strong>
+                </div>
+                <div>
+                  <span><Clock size={12} /> Last Login</span>
+                  <strong>{formatDateTime(selectedUser.last_login_at)}</strong>
+                </div>
+                <div>
+                  <span><Activity size={12} /> Last Seen</span>
+                  <strong>{formatDateTime(selectedUser.last_seen_at)}</strong>
+                </div>
+                <div>
+                  <span>Total Logins</span>
+                  <strong>{selectedUser.login_count ?? 0}</strong>
+                </div>
+                <div>
+                  <span>Failed Logins / Errors</span>
+                  <strong style={{ color: (selectedUser.failed_events > 0 || selectedUser.failed_login_attempts > 0) ? '#ef4444' : 'inherit' }}>
+                    {selectedUser.failed_login_attempts ?? 0} logins · {selectedUser.failed_events ?? 0} errors
+                  </strong>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* Smart Date, Time & Activity Filter Bar */}
+          <div className="sec-filter-card">
+            <div className="sec-filter-row">
+              <div className="sec-preset-pills">
+                {[
+                  { id: 'all', label: 'All Time' },
+                  { id: 'today', label: 'Today' },
+                  { id: 'yesterday', label: 'Yesterday' },
+                  { id: '24h', label: 'Last 24h' },
+                  { id: '7d', label: 'Last 7 Days' },
+                ].map((p) => (
+                  <button
+                    key={p.id}
+                    type="button"
+                    className={`filter-pill ${datePreset === p.id ? 'active' : ''}`}
+                    onClick={() => applyDatePreset(p.id)}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="sec-status-pills">
+                {[
+                  { id: 'all', label: 'All Actions' },
+                  { id: 'visits', label: 'Page Visits' },
+                  { id: 'login', label: 'Logins' },
+                  { id: 'success', label: 'Success' },
+                  { id: 'failed', label: 'Failed' },
+                ].map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    className={`filter-pill ${statusFilter === s.id ? 'active' : ''}`}
+                    onClick={() => setStatusFilter(s.id)}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
             </div>
 
-            {userLoading && (
-              <div className="dash-loading-card" style={{ padding: '40px 20px' }}>
-                <div className="dash-spinner"></div>
-                <p>Loading user activity...</p>
+            <div className="sec-datetime-row">
+              <label className="sec-dt-field">
+                <span><Calendar size={12} /> From Date & Time</span>
+                <input
+                  type="datetime-local"
+                  value={fromDt}
+                  onChange={(e) => {
+                    setDatePreset('custom')
+                    setFromDt(e.target.value)
+                  }}
+                />
+              </label>
+              <label className="sec-dt-field">
+                <span><Clock size={12} /> To Date & Time</span>
+                <input
+                  type="datetime-local"
+                  value={toDt}
+                  onChange={(e) => {
+                    setDatePreset('custom')
+                    setToDt(e.target.value)
+                  }}
+                />
+              </label>
+              <div className="sec-dt-search">
+                <span><Search size={12} /> Search Activity</span>
+                <input
+                  type="text"
+                  value={eventSearch}
+                  onChange={(e) => setEventSearch(e.target.value)}
+                  placeholder="Task, chat, page, route, IP..."
+                />
               </div>
-            )}
-            {userError && <div className="security-error">{userError}</div>}
+            </div>
+          </div>
 
-            {!userLoading && !userError && (
-              <>
-                <section className="security-user-grid">
-                  <div>
-                    <span>Username</span>
-                    <strong>{selectedUser.username || '-'}</strong>
-                  </div>
-                  <div>
-                    <span>Full Name</span>
-                    <strong>{selectedUser.fullName || '-'}</strong>
-                  </div>
-                  <div>
-                    <span>Email</span>
-                    <strong>{selectedUser.email || '-'}</strong>
-                  </div>
-                  <div>
-                    <span>Contact</span>
-                    <strong>{selectedUser.contactNumber || '-'}</strong>
-                  </div>
-                  <div>
-                    <span>Roles</span>
-                    <strong>{(selectedUser.roles || []).join(', ') || '-'}</strong>
-                  </div>
-                  <div>
-                    <span>User Type</span>
-                    <strong>{selectedUser.type || '-'}</strong>
-                  </div>
-                  <div>
-                    <span>Last Login</span>
-                    <strong>{formatDate(selectedUser.lastLoginAt)}</strong>
-                  </div>
-                  <div>
-                    <span>Last Seen</span>
-                    <strong>{formatDate(selectedUser.lastSeenAt)}</strong>
-                  </div>
-                  <div>
-                    <span>Login Count</span>
-                    <strong>{selectedUser.loginCount ?? 0}</strong>
-                  </div>
-                  <div>
-                    <span>Failed Logins</span>
-                    <strong>{selectedUser.failedLoginAttempts ?? 0}</strong>
-                  </div>
-                </section>
+          {/* Global 7-Day Chart when viewing All Users */}
+          {!selectedUser && events.length > 0 && (
+            <div className="security-performance" style={{ marginBottom: 16 }}>
+              <div className="security-section-title">
+                <h4>7-Day Activity & Security Stream</h4>
+                <span className="card-badge-soft">All Employees & Clients</span>
+              </div>
+              <div className="security-chart" style={{ height: 210 }}>
+                <MetricsChart labels={performanceData.labels} datasets={performanceData.datasets} />
+              </div>
+            </div>
+          )}
 
-                <section className="security-user-events">
-                  <div className="security-section-title">
-                    <h4>All Recorded CRM Events</h4>
-                    <span className="pill-count">{selectedUserEvents.length} events</span>
-                  </div>
+          {/* Activity Timeline / Stream */}
+          <div className="sec-timeline-card">
+            <div className="security-section-title" style={{ marginBottom: 12 }}>
+              <h4>
+                {selectedUser
+                  ? `${userDisplayName(selectedUser)} — Complete Activity Timeline`
+                  : 'Live CRM Activity Stream (All Users)'}
+              </h4>
+              <span className="pill-count">{events.length} records</span>
+            </div>
 
-                  {selectedUserEvents.length === 0 ? (
-                    <div className="empty-sub-state" style={{ padding: '30px 10px' }}>
-                      <p>No recorded events for this user yet.</p>
-                    </div>
-                  ) : (
-                    <div className="security-event-list">
-                      {selectedUserEvents.map(event => (
-                        <div className="security-event-item" key={event._id}>
-                          <div>
-                            <strong>{event.action}</strong>
-                            <span>{formatDate(event.createdAt)}</span>
-                          </div>
-                          <div className="security-event-meta">
-                            <span className={event.success ? 'status-ok' : 'status-fail'}>
-                              {event.success ? 'Success' : 'Failed'} {event.statusCode ? `(${event.statusCode})` : ''}
-                            </span>
-                            <span>{event.method || ''} {event.path || ''}</span>
-                            <span>IP: {event.ip || '-'}</span>
-                          </div>
-                          {event.details && (
-                            <pre>{JSON.stringify(event.details, null, 2)}</pre>
+            {loadingEvents && events.length === 0 ? (
+              <div className="dash-loading-card" style={{ padding: '48px 20px' }}>
+                <div className="dash-spinner"></div>
+                <p>Loading activity timeline...</p>
+              </div>
+            ) : events.length === 0 ? (
+              <div className="empty-sub-state" style={{ padding: '48px 20px' }}>
+                <CheckCircle2 size={34} color="#10b981" />
+                <h4>No matching activity found</h4>
+                <p>Try expanding the date/time range or clearing search filters.</p>
+              </div>
+            ) : (
+              <div className="sec-timeline-list">
+                {events.map((ev) => {
+                  const isOk = Number(ev.success) === 1
+                  const isExpanded = expandedEventId === ev.id
+                  const actorName = ev.user_full_name || ev.user_name || ev.user_email || (ev.user_id ? `User #${ev.user_id}` : 'System')
+                  const ip = ev.ip || ev.ip_address || '-'
+                  return (
+                    <div key={ev.id} className={`sec-timeline-item ${isOk ? '' : 'is-fail'}`}>
+                      <div className="sec-tl-time">
+                        <strong>{formatDateTime(ev.created_at)}</strong>
+                        <span>{formatRelative(ev.created_at)}</span>
+                      </div>
+
+                      <div className="sec-tl-body">
+                        <div className="sec-tl-top">
+                          <span className="security-action">{ev.action}</span>
+                          {ev.resource && <span className="security-resource">{ev.resource}</span>}
+                          <span className={isOk ? 'status-ok' : 'status-fail'}>
+                            {isOk ? 'Success' : 'Failed'} {ev.status_code ? `(${ev.status_code})` : ''}
+                          </span>
+                          {!selectedUser && ev.user_id && (
+                            <button
+                              type="button"
+                              className="sec-actor-chip"
+                              onClick={() => setSelectedUserId(ev.user_id)}
+                              title="Inspect this person's full activity"
+                            >
+                              {actorName}
+                              {ev.user_role ? ` · ${cleanRoleLabel(ev.user_role)}` : ''}
+                            </button>
                           )}
                         </div>
-                      ))}
+
+                        <p className="sec-tl-summary">{formatEventSummary(ev)}</p>
+
+                        <div className="sec-tl-meta">
+                          <span><Globe size={11} /> {ev.method || 'EVENT'} {ev.path || ''}</span>
+                          <span>IP: {ip}</span>
+                          {ev.details && (
+                            <button
+                              type="button"
+                              className="sec-expand-btn"
+                              onClick={() => setExpandedEventId(isExpanded ? null : ev.id)}
+                            >
+                              {isExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                              Details
+                            </button>
+                          )}
+                        </div>
+
+                        {isExpanded && ev.details && (
+                          <pre className="sec-tl-json">{JSON.stringify(ev.details, null, 2)}</pre>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </section>
-              </>
+                  )
+                })}
+              </div>
             )}
-          </aside>
-        </div>
-      )}
+          </div>
+        </section>
+      </div>
     </div>
   )
 }
